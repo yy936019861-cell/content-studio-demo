@@ -697,17 +697,17 @@
           <button data-act="view" data-view="publish"><span>发布中心</span><b>${awaiting}</b></button>
         </div>
       </header>
-      <div class="hierarchy">
-        <section class="hcol">
-          <h3>应用端</h3>
-          <div class="hlist">${D.ends.map(e => `<button class="hitem" data-act="entry-end" data-end="${e.id}" aria-pressed="${state.end===e.id}">${svg(e.id==='mobile'?'phone':'device')}<span><b>${esc(e.name)}</b><small>${e.id==='gmind'?'机器人本体屏':e.id==='deploy'?'机器人部署与维护':'移动端产品服务'}</small></span></button>`).join('')}</div>
+      <div class="levels">
+        <section class="level">
+          <h3><span class="step-index">01</span> 应用端</h3>
+          <div class="end-row-list">${D.ends.map(e => `<button class="end-row" data-act="entry-end" data-end="${e.id}" aria-pressed="${state.end===e.id}">${svg(e.id==='mobile'?'phone':'device')}<span><b>${esc(e.name)}</b><small>${e.id==='gmind'?'机器人本体屏':e.id==='deploy'?'机器人部署与维护':'移动端产品服务'}</small></span><i>${state.end===e.id?'✓':''}</i></button>`).join('')}</div>
         </section>
-        <section class="hcol">
-          <h3>机型</h3>
-          ${mobile ? `<p class="app-scope-note">掌上高仙按 App 客户端版本管理，不区分机器人型号。</p>` : `<div class="hlist">${D.models.map(m=>`<button class="hitem" data-act="select-model" data-model="${m}" aria-pressed="${state.model===m}"><span><b>${m}</b></span></button>`).join('')}</div>`}
+        <section class="level">
+          <h3><span class="step-index">02</span> 机器人机型</h3>
+          ${mobile ? `<p class="app-scope-note">掌上高仙按 App 客户端版本管理，不区分机器人型号。</p>` : `<div class="model-grid">${D.models.map(m=>`<button data-act="select-model" data-model="${m}" aria-pressed="${state.model===m}" class="${state.model===m?'primary':''}">${m}</button>`).join('')}</div>`}
         </section>
-        <section class="hcol hcol-versions">
-          <div class="hcol-head"><h3>版本<span class="hcount">${versions.length}</span></h3><div class="row"><input class="search" data-act="version-search" aria-label="搜索版本" placeholder="搜索版本号" value="${esc(state.versionQuery||'')}"><select data-version-status aria-label="版本状态">${statusOptions.map(([id,label])=>`<option value="${id}" ${status===id?'selected':''}>${label}</option>`).join('')}</select></div></div>
+        <section class="level">
+          <div class="level-head"><h3><span class="step-index">03</span> 版本 <span class="hcount">${versions.length}</span></h3><div class="row"><input class="search" data-act="version-search" aria-label="搜索版本" placeholder="搜索版本号" value="${esc(state.versionQuery||'')}"><select data-version-status aria-label="版本状态">${statusOptions.map(([id,label])=>`<option value="${id}" ${status===id?'selected':''}>${label}</option>`).join('')}</select></div></div>
           <div class="version-table">
             <div class="version-table-head"><span>版本</span><span>客户端</span><span>发布日期</span><span>内容范围</span><span></span></div>
             ${pageItems.map(b=>`<button class="version-row" data-act="entry-version" data-branch="${b.id}">

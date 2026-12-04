@@ -221,3 +221,22 @@ body{background:var(--surface);-webkit-font-smoothing:antialiased}button,input,s
 
 .hitem{justify-content:flex-start}
 .hierarchy{min-height:340px}
+
+/* 首页纵向层级：应用端 → 机型 → 版本 */
+.levels{display:flex;flex-direction:column;gap:22px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:22px 24px 24px}
+.level{display:flex;flex-direction:column;gap:10px}
+.level+.level{border-top:1px solid var(--line-soft);padding-top:20px}
+.level>h3,.level-head h3{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:#5f6f8c;margin:0}
+.level-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.level-head .search{width:180px;height:32px}
+.level-head select{height:32px;font-size:12px}
+.end-row-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.levels .model-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+.levels .version-table{border-radius:8px}
+.levels .entry-pager{margin-top:4px}
+@media(max-width:900px){
+  .end-row-list{grid-template-columns:1fr}
+  .levels .model-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
+.entry-page{width:100%;max-width:1160px}
