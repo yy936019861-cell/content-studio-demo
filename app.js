@@ -297,7 +297,7 @@
   }
 
   function rail() {
-    if(['overview','select'].includes(state.view))return '';
+    if(['overview','select','publish','drafts'].includes(state.view))return '';
     const items=[['editor','UI','device'],['audio','音频','audio'],['assets','素材库','image']];
     return `<nav class="rail" aria-label="工作区导航"><button data-act="view" data-view="overview" title="返回应用与版本选择">${svg('back')}<span>返回</span></button>${items.map(([id,name,icon])=>`<button data-act="view" data-view="${id}" class="${state.view===id?'active':''}" ${id==='audio'&&state.end==='mobile'?'disabled title="此 App 原型未配置音频"':''}>${svg(icon)}<span>${name}</span></button>`).join('')}<div class="avatar">lin</div></nav>`;
   }
@@ -574,7 +574,7 @@
     const rel = list.find(r => r.id === state.releaseId) || list[0];
     return `<div class="toolbar"><div class="row spread">
         <div class="row"><h1>发布中心</h1>${tabs}</div>
-        <div class="row"><button data-act="new-release" ${pendingChanges().length ? '' : 'disabled'}>${svg('plus')} 用当前改动建发布单</button></div></div>
+        <div class="row"><button class="quiet small" data-act="view" data-view="overview">返回首页</button><button data-act="new-release" ${pendingChanges().length ? '' : 'disabled'}>${svg('plus')} 用当前改动建发布单</button></div></div>
       ${contextBar()}
     </div>
     <div class="release-layout">
@@ -1051,7 +1051,7 @@
     else html = viewPublish();
     if(state.view==='editor'){store.pagePreferences=store.pagePreferences||{};store.pagePreferences[preferenceKey()]={...(store.pagePreferences[preferenceKey()]||{}),slot:state.slot,zoom:state.zoom,navigator:state.navigator};}
     const readOnly = !can('edit') && !can('translate');
-    app.innerHTML = `<div class="shell ${state.view==='editor'?'studio-shell':['overview','select'].includes(state.view)?'entry-shell':''}">${rail()}<main>${header()}${readOnly ? '<div class="readonly-bar">当前角色「' + esc((ROLES.find(r => r.id === state.role) || {}).name || '') + '」：内容只读；发布操作按角色授权。</div>' : ''}${html}</main></div>`;
+    app.innerHTML = `<div class="shell ${state.view==='editor'?'studio-shell':['overview','select','publish','drafts'].includes(state.view)?'entry-shell':''}">${rail()}<main>${header()}${readOnly ? '<div class="readonly-bar">当前角色「' + esc((ROLES.find(r => r.id === state.role) || {}).name || '') + '」：内容只读；发布操作按角色授权。</div>' : ''}${html}</main></div>`;
     requestAnimationFrame(() => { fitScreens(); checkOverflow(); decorateSelection(); const wrap=document.querySelector('.canvas-wrap');if(wrap&&state.pendingScroll){wrap.scrollLeft=state.pendingScroll.scrollLeft||0;wrap.scrollTop=state.pendingScroll.scrollTop||0;state.pendingScroll=null;} if(state.revealAsset){document.querySelector('.material-dock [data-asset="'+state.revealAsset+'"]')?.scrollIntoView({block:'nearest',inline:'center'});state.revealAsset=null;} });
   }
 
