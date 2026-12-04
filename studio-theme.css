@@ -45,3 +45,10 @@ body{background:var(--surface);-webkit-font-smoothing:antialiased}button,input,s
 .scene-row b{color:var(--ink);font-weight:560;white-space:nowrap}
 .scene-row.current{border-color:#9badee;background:#f1f4ff}
 .scene-row.current b{color:#3859d6}
+
+/* 草稿备注 */
+.required-mark{color:#c0342b;font-size:11px;font-weight:500;margin-left:4px}
+.draft-remark{width:100%;height:32px;font-size:12px;padding:6px 9px}
+
+/* 备注输入占满整行 */
+.right .prop input{width:100%;height:34px}

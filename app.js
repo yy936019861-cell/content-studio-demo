@@ -579,9 +579,9 @@
       <aside class="release-list">
         <h3>${tab === 'records' ? '发布记录' : '发布单'}</h3>
         ${list.length ? list.map(r => `<button class="release-item ${rel && r.id === rel.id ? 'active' : ''}" data-act="open-release" data-id="${r.id}">
-          <b>${esc(r.id)}</b>
+          <b>${esc(r.title || r.id)}</b>
           <span class="tag ${r.status === 'completed' ? '' : r.status === 'rolledback' ? 'red' : 'amber'}">${releaseLabel(r.status)}</span>
-          <i>${esc(r.type)} · v${r.from} → v${r.to}</i>
+          <i>${esc(r.id)} · v${r.from} → v${r.to}</i>
         </button>`).join('') : '<div class="empty small">还没有发布单</div>'}
       </aside>
       <section class="release-detail">${rel ? releaseDetail(rel) : '<div class="empty">选择或新建一条发布单</div>'}</section>
@@ -942,15 +942,16 @@
       return { key: k, meta, n };
     }).filter(d => d.n > 0).sort((a, b) => String(b.meta.updatedAt).localeCompare(String(a.meta.updatedAt)));
     const rows = drafts.map(d => `<tr>
-      <td><b>${esc(d.meta.name || '未命名草稿')}</b><div class="small muted">${esc(d.meta.branch)} · ${esc(d.meta.end)} / ${esc(d.meta.model)}</div></td>
+      <td><input class="draft-remark" data-act="draft-remark" data-key="${esc(d.key)}" maxlength="30" placeholder="备注（必填，30 字）" value="${esc(d.meta.remark || '')}" aria-label="草稿备注"></td>
+      <td class="small muted">${esc(d.meta.branch)} · ${esc(d.meta.end)} / ${esc(d.meta.model)}</td>
       <td>基于 v${d.meta.baseVersion} · ${d.n} 处改动</td>
       <td class="small muted">${esc(new Date(d.meta.updatedAt || Date.now()).toLocaleString('zh-CN', { hour12: false }).slice(0, 16))}</td>
       <td><button class="quiet small" data-act="draft-diff" data-key="${esc(d.key)}">查看改动</button><button class="quiet small" data-act="resume-draft" data-key="${esc(d.key)}">继续编辑</button></td>
     </tr>`).join('');
     return `<div class="toolbar"><div class="row spread"><div class="page-head"><h1>草稿箱</h1><span class="muted small">从机型进入编辑后自动保存到这里</span></div><div class="row"><button class="quiet small" data-act="view" data-view="overview">返回首页</button></div></div></div>
     <div class="content"><section class="settings-block"><h3>草稿</h3>
-      <div class="table-wrap"><table><thead><tr><th>名称</th><th>内容</th><th>更新于</th><th></th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="4" class="empty">还没有草稿。从机型进入工作区，改动会自动保存为草稿。</td></tr>'}</tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>备注</th><th>范围</th><th>内容</th><th>更新于</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="5" class="empty">还没有草稿。从机型进入工作区，改动会自动保存为草稿。</td></tr>'}</tbody></table></div>
     </section></div>`;
   }
 
@@ -1267,7 +1268,8 @@
 
   app.addEventListener('input', e => {
     const t = e.target;
-    if(t.dataset.submitName!==undefined){state.submitName=t.value;return;}
+    if(t.dataset.act==='draft-remark'){const k=t.dataset.key;store.drafts=store.drafts||{};store.drafts[k]=store.drafts[k]||{};store.drafts[k].remark=t.value.slice(0,30);save();return;}
+    if(t.dataset.submitName!==undefined){state.submitRemark=t.value;return;}
     if(t.dataset.act==='dock-search'){state.dockQuery=t.value;const pos=t.selectionStart;render();const input=document.querySelector('[data-act="dock-search"]');input.focus();input.setSelectionRange(pos,pos);return;}
     if(t.dataset.act==='audio-search'){state.audioQ=t.value;const pos=t.selectionStart;render();const input=document.querySelector('[data-act="audio-search"]');input.focus();input.setSelectionRange(pos,pos);return;}
     if (t.dataset.act === 'page-search') { state.pageQuery=t.value; const pos=t.selectionStart; render(); const input=document.querySelector('[data-act="page-search"]'); input.focus(); input.setSelectionRange(pos,pos); return; }
@@ -1425,10 +1427,12 @@
       toast('该范围已有待发布草稿 ' + pendingDup.id + '，请先处理');
       return;
     }
+    const remark = (state.submitRemark || store.drafts?.[bkey()]?.remark || '').trim();
+    if (!remark) { toast('备注必填，30 字以内'); return; }
     const b = bundle();
     const rel = {
       id: 'REL-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + String(store.releases.length + 1).padStart(2, '0'),
-      branch:state.branch, versionLine:currentBranch().line, baseVersion:(bundle().version||1), title:(state.submitName||store.drafts?.[bkey()]?.name||'').trim(), languageChanges:translationManifest(), snapshot:clone(store.edits[bkey()]||{}), beforeContent:clone(store.content[bkey()]||{}), beforeAssetOverrides:clone(store.publishedAssetOverrides?.[bkey()]||{}), assetOverridesSnapshot:clone(store.assetOverrides?.[bkey()]||{}), audioSnapshot:clone(Object.fromEntries(Object.entries(store.audio).filter(([k,v])=>k.startsWith(bkey()+'|')&&v.dirty))), type: '内容发布', end: state.end, model: contextModel(), from: b.version, to: b.version + 1,
+      branch:state.branch, versionLine:currentBranch().line, baseVersion:(bundle().version||1), title:(state.submitRemark||store.drafts?.[bkey()]?.remark||'').trim(), languageChanges:translationManifest(), snapshot:clone(store.edits[bkey()]||{}), beforeContent:clone(store.content[bkey()]||{}), beforeAssetOverrides:clone(store.publishedAssetOverrides?.[bkey()]||{}), assetOverridesSnapshot:clone(store.assetOverrides?.[bkey()]||{}), audioSnapshot:clone(Object.fromEntries(Object.entries(store.audio).filter(([k,v])=>k.startsWith(bkey()+'|')&&v.dirty))), type: '内容发布', end: state.end, model: contextModel(), from: b.version, to: b.version + 1,
       status: 'review', by: 'lin', at: new Date().toLocaleString('zh-CN', { hour12: false }).slice(0, 16),
       note: `本次修改 ${new Set(changes.map(c => c.pageId)).size} 个页面、${changes.length} 处内容`,
       changes: changes.map(c => ({ pageId: c.pageId, page: c.pageName, slot: c.slotLabel, kind: c.kind, before:c.before, after: c.after })),
@@ -1440,7 +1444,7 @@
     const submittedKey = bkey();
     store.edits[submittedKey] = {};
     if (store.drafts) delete store.drafts[submittedKey];
-    state.submitName = '';
+    state.submitRemark = '';
     state.releaseId = rel.id; state.view = 'publish'; location.hash = 'publish'; render();
     toast('已提交审核 · ' + rel.id + '，填写设备 SN 后可下发');
   }
@@ -1710,7 +1714,7 @@
     openModal(`<h2>发布前检查</h2><p>${esc(branchName())} / ${esc(state.end)} / ${esc(contextLabel())}</p><div class="translation-steps"><span>翻译校对</span><span>提交审核</span><span>设备下发</span></div><p>${changes.length} 处内容改动 · ${issues.length} 项翻译待处理 · ${audioProblems.length} 项音频待处理</p>
       ${issues.length?`<div class="publish-issues">${issues.map(x=>`<button data-act="translate-slot" data-page="${x.pageId}" data-slot="${x.slotId}" data-locale="${x.locale}"><span>${esc(x.label)} · ${esc(localeName(x.locale))}</span><b>${esc(x.reason)} →</b></button>`).join('')}</div>`:'<p class="translation-ok">✓ 本次同步任务已完成语言校对</p>'}
       ${audioProblems.length?`<div class="publish-issues">${audioProblems.map(x=>`<p>${esc(x.id)} · ${esc(localeName(x.locale))}：${esc(x.reason)}</p>`).join('')}</div>`:''}
-      <p class="hint">审核通过后，各语言文案随同一内容版本下发。设备按当前应用语言读取，切换语言无需重新下载。音频文案修改仍需上传对应语言音频。</p><div class="prop"><label for="submit-name">草稿名称</label><input id="submit-name" data-submit-name placeholder="例如：S 机型 12 月告警文案" value="${esc(state.submitName || store.drafts?.[bkey()]?.name || '')}"></div><div class="locked-note">当前为本机演示，审核与下发不连接真实机器人。</div><div class="modal-actions"><button data-act="close">继续编辑</button><button class="primary" data-act="translation-submit" ${!issues.length&&!audioProblems.length&&changes.length&&can('submit')?'':'disabled'}>提交审核</button></div>`, 'translation-dialog');
+      <p class="hint">审核通过后，各语言文案随同一内容版本下发。设备按当前应用语言读取，切换语言无需重新下载。音频文案修改仍需上传对应语言音频。</p><div class="prop"><label for="submit-name">备注 <span class="required-mark">必填</span></label><input id="submit-name" data-submit-name maxlength="30" placeholder="30 字以内，例如：S 机型 12 月告警文案" value="${esc(state.submitRemark || store.drafts?.[bkey()]?.remark || '')}"></div><div class="locked-note">当前为本机演示，审核与下发不连接真实机器人。</div><div class="modal-actions"><button data-act="close">继续编辑</button><button class="primary" data-act="translation-submit" ${!issues.length&&!audioProblems.length&&changes.length&&can('submit')?'':'disabled'}>提交审核</button></div>`, 'translation-dialog');
   }
   document.addEventListener('input',e=>{
     const locale=e.target.dataset.translationInput;
@@ -1728,7 +1732,12 @@
     if(act==='translate-slot') {if(el.dataset.locale===value(el.dataset.page,el.dataset.slot).translation?.sourceLocale){modal.close();state.locale=el.dataset.locale;navigatePage(el.dataset.page,el.dataset.slot);document.querySelector('#slot-copy')?.focus();return;}openTranslation(el.dataset.page,el.dataset.slot);if(el.dataset.locale)requestAnimationFrame(()=>{const input=modal.querySelector('[data-translation-input="'+el.dataset.locale+'"]');input?.scrollIntoView({block:'center'});input?.focus();});return;}
     if(act==='translation-center') {openTranslationCenter();return;}
     if(act==='translation-review') {openPublishReview();return;}
-    if(act==='translation-submit') {if(!translationIssues().length&&!audioIssues().length){closeModal();submitRelease();}return;}
+    if(act==='translation-submit') {
+      const nameInput=document.querySelector('[data-submit-name]');
+      if(nameInput&&!nameInput.value.trim()){toast('备注必填，30 字以内');nameInput.focus();return;}
+      if(!translationIssues().length&&!audioIssues().length){closeModal();submitRelease();}
+      return;
+    }
     if(!act.startsWith('translation-')||!state.translationSelection) return;
     const {pageId,slotId}=state.translationSelection,v=value(pageId,slotId);
     if(act==='translation-start'&&languageEditor()) {
