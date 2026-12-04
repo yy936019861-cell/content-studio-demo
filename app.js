@@ -502,10 +502,6 @@
     const kind=kindName(s.kind);
     const refs=a?usageOfAsset(a.id):[];
     const models=assetModels(a).join(' / ')||(state.end==='mobile'?'全部型号':'通用');
-    const preview=s.kind!=='text'
-      ? `<div class="inspector-preview">${a&&(blobUrls[a.id]||a.src)?(a.kind==='video'?`<video controls src="${blobUrls[a.id]||esc(a.src)}"></video>`:`<img src="${blobUrls[a.id]||esc(a.src)}" alt="${esc(a.name)}">`):svg(a?.glyph||s.kind)}</div>
-         <div class="inspector-actions"><button class="primary" data-act="pick-asset" ${can('edit')?'':'disabled'}>更换素材</button><button data-act="upload-open" ${can('edit')?'':'disabled'}>上传</button></div>`
-      : '';
     const textBlock=textSlot?`<section class="inspector-section">
         <h3 class="section-title">文案 · ${esc(D.locales.find(l=>l.id===state.locale).name)}</h3>
         <textarea id="slot-copy" data-act="edit-text" data-text-slot="${textSlot.id}" rows="2" dir="${state.locale==='ar'?'rtl':'auto'}" ${editable?'':'disabled'}>${esc(textValue.text[state.locale]||'')}</textarea>
@@ -514,7 +510,6 @@
     const stateBlock=s.state?`<section class="inspector-section"><h3 class="section-title">状态</h3><div class="seg">${s.state.map(x=>`<button data-act="state" data-state="${x}" class="${(state.stateView?.[s.id]||'default')===x?'on':''}">${x==='sel'?'选中':'默认'}</button>`).join('')}</div></section>`:'';
     const draftBlock=hasDraft&&(can('edit')||can('translate'))?`<div class="inspector-draft"><span>有未发布修改</span><button class="link-button" data-act="restore-published" data-restore-button>恢复为已发布版本</button></div>`:'';
     return `<div class="inspector-head"><div class="inspector-title"><h2>${esc(s.label)}</h2><span class="kind-chip">${kind}</span></div></div>
-      ${preview}
       ${textBlock}
       <details class="inspector-section inspector-details"><summary>素材信息与引用 · ${refs.length} 处</summary><p class="hint">当前替换仅影响 ${esc(tpl.name)} → ${esc(s.label)}，其他引用不会同步修改。</p><dl class="prop-rows">
         ${s.kind!=='text'?`<div><dt>素材</dt><dd>${esc(a?.name||'未设置')}</dd></div><div><dt>来源</dt><dd>${a?.custom?'本机上传':'内置'}</dd></div>`:''}

@@ -25,3 +25,6 @@ body{background:var(--surface);-webkit-font-smoothing:antialiased}button,input,s
 .sel-handles i[data-p="sw"]{left:-4px;bottom:-4px}
 .sel-handles i[data-p="se"]{right:-4px;bottom:-4px}
 .sel-size{position:absolute;left:-1px;top:-22px;background:#2f6bff;color:#fff;font-size:10px;font-weight:500;line-height:1;padding:4px 6px;border-radius:4px;white-space:nowrap;pointer-events:none;z-index:9}
+
+/* 替换素材置顶后与下方属性区分隔 */
+.right .material-dock{border-top:0!important;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:16px}
