@@ -907,3 +907,19 @@ button.chip.on{background:var(--brand-soft);border-color:var(--brand-line);color
 .settings-page{margin:0 auto}
 .tag.ok{background:var(--ok-soft);color:var(--ok)}
 .entry-shell{grid-template-columns:minmax(0,1fr)!important}.unified-entry{width:min(1120px,100%);margin:0 auto;padding:42px 32px}.entry-filters{padding:24px;background:#fff;border:1px solid var(--line);border-radius:14px;margin:28px 0}.entry-filters h3{font-size:13px;margin:0 0 12px}.entry-filters h3:not(:first-child){margin-top:24px}.end-filter{display:flex;gap:12px}.end-filter button{flex:1;min-height:66px;gap:12px;justify-content:center}.end-filter [aria-pressed=true]{color:#245be7;background:#edf3ff;border-color:#80a0f7}.unified-entry .version-cards{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:18px}.studio-editor{grid-template-columns:210px minmax(280px,1fr) 340px}.studio-editor .right .material-dock{height:auto!important;min-height:0;max-height:none;padding:20px 0;margin-top:20px;border-top:1px solid var(--line)}.right .dock-resizer,.right [data-act=dock-toggle]{display:none}.right .dock-heading{display:block}.right .dock-heading>.row{margin-top:12px;display:flex;flex-wrap:wrap}.right .dock-heading .search{flex:1;width:130px}.right .dock-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible;max-height:none}.right .dock-asset{width:100%;min-width:0}.right .dock-item{min-width:0}.right .dock-caption{font-size:11px}.right .dock-heading>div>span{max-width:none}.editor-tools{background:#fff;padding:6px 16px}.editor-tools button{box-shadow:none;font-size:12px}.studio-editor .canvas-stage{padding:20px;flex:1}.studio-editor.focus-preview .right{display:none}@media(max-width:1100px){.studio-editor{grid-template-columns:180px minmax(260px,1fr) 300px}.unified-entry{padding:24px}.end-filter{flex-wrap:wrap}}
+
+/* 发布单：下发设备 SN 录入 */
+.release-sn{margin:16px 0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.release-sn-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:8px}
+.release-sn-head h3{font-size:13px;font-weight:650;color:var(--ink)}
+.release-sn textarea{width:100%;min-height:78px;font-family:var(--mono);font-size:12px;line-height:1.7;resize:vertical}
+.release-sn .row{margin-top:8px;gap:10px}
+
+/* 草稿箱 */
+.content .settings-block{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-bottom:14px}
+.drafts-empty{padding:28px;text-align:center;color:var(--muted-2);font-size:12px}
+
+/* 发布单：基线变更提示 */
+.release-warn{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--warn-soft);border:1px solid #F0DDBB;color:var(--warn);border-radius:10px;padding:10px 14px;margin:12px 0;font-size:12px}
+.release-warn b{display:block;font-size:12px;font-weight:650}
+.release-warn span{font-size:11px;opacity:.85}

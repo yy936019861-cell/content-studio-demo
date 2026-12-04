@@ -103,7 +103,7 @@
   const state = {
     view: 'overview', end: 'gmind', model: 'S', locale: (store.settings && store.settings.defaultLocale) || 'zh-Hans', branch: 'release/2.8',
     navigator:'pages', pageQuery:'', zoom:'fit', page: 'gmind.home', slot: null, tab: 'all', q: '', scene: null, audioId: null,
-    releaseId: null, filter: 'all', showGrid: false, role: 'editor', cell: null, i18nFilter: 'all'
+    releaseId: null, filter: 'all', showGrid: false, role: 'operator', cell: null, i18nFilter: 'all'
   };
   const contextModel = () => state.end==='mobile'?'all':state.model;
   const contextLabel = () => state.end==='mobile'?'App · 多机型':state.model;
@@ -262,6 +262,7 @@
     { id: 'editor', name: '内容运营', perms: ['edit', 'submit'] },
     { id: 'localizer', name: '本地化', perms: ['translate', 'submit'] },
     { id: 'publisher', name: '发布管理员', perms: ['review', 'publish', 'rollback'] },
+    { id: 'operator', name: '运营', perms: ['edit','translate','submit','review','publish','rollback'] },
     { id: 'viewer', name: '只读', perms: [] }
   ];
   const can = p => (ROLES.find(r => r.id === state.role) || { perms: [] }).perms.includes(p);
@@ -274,7 +275,7 @@
     { id: 'settings', name: '设置', icon: 'gear' }
   ];
 
-  const ROUTES = VIEWS.concat([{ id: 'editor' }, { id: 'select' }, { id: 'i18n' }]);
+  const ROUTES = VIEWS.concat([{ id: 'editor' }, { id: 'select' }, { id: 'i18n' }, { id: 'drafts' }]);
   const isRoute = id => ROUTES.some(r => r.id === id);
 
   function header() {
@@ -288,9 +289,6 @@
       <div class="row">
         <span class="tag gray">${esc(contextTag)}</span>
         <span class="tag">${versionLabel}</span>
-        <label class="role-switch"><span>角色</span>
-          <select data-role>${ROLES.map(r => `<option value="${r.id}" ${state.role === r.id ? 'selected' : ''}>${r.name}</option>`).join('')}</select>
-        </label>
         <button class="quiet small" data-act="reset">重置演示</button>
       </div>
     </header>`;
@@ -551,7 +549,7 @@
     const query=(state.audioQ||'').trim().toLowerCase();
     const items=all.filter(a=>(!state.scene||state.scene==='all'||a.scene===state.scene)&&(!query||[a.id,a.name,audioItem(a.id).text[state.locale]||''].some(x=>x.toLowerCase().includes(query))));
     const dirty=Object.entries(store.audio).filter(([k,v])=>k.startsWith(bkey()+'|')&&v.dirty).length;
-    return `<div class="toolbar audio-table-head"><button class="quiet small" data-act="view" data-view="select">${svg('back')} 返回机型内容配置</button><div class="row spread"><div><h1>机器人音频</h1><p class="muted">${esc(branchName())} / ${esc(state.model)} · ${all.length} 条音频 · 仅替换现有条目</p></div><div class="row"><button data-act="save-draft">保存</button><button class="primary" data-act="submit" ${dirty&&can('submit')?'':'disabled'}>提交下发${dirty?' · '+dirty:''}</button></div></div>
+    return `<div class="toolbar audio-table-head"><button class="quiet small" data-act="view" data-view="select">${svg('back')} 返回机型内容配置</button><div class="row spread"><div><h1>机器人音频</h1><p class="muted">${esc(branchName())} / ${esc(state.model)} · ${all.length} 条音频 · 仅替换现有条目</p></div><div class="row"><button data-act="save-draft">保存</button><button class="primary" data-act="submit" ${dirty&&can('submit')?'':'disabled'}>提交审核${dirty?' · '+dirty:''}</button></div></div>
       <div class="audio-filters"><label>版本 <select data-sel="branch" aria-label="音频版本">${D.branches.filter(b=>b.line==='robot').map(b=>`<option value="${b.id}" ${b.id===state.branch?'selected':''}>${esc(b.name)}</option>`).join('')}</select></label><label>机型 <select data-sel="model" aria-label="音频机型">${D.models.map(m=>`<option ${m===state.model?'selected':''}>${m}</option>`).join('')}</select></label><label>语言 <select data-sel="locale" aria-label="音频语言">${D.locales.map(l=>`<option value="${l.id}" ${l.id===state.locale?'selected':''}>${l.name}</option>`).join('')}</select></label><label>场景 <select data-audio-scene aria-label="音频场景"><option value="all">全部场景</option>${D.audioScenes.map(x=>`<option ${x===state.scene?'selected':''}>${esc(x)}</option>`).join('')}</select></label><input class="search" data-act="audio-search" aria-label="搜索音频" placeholder="搜索 ID、文件名或文案" value="${esc(state.audioQ||'')}"></div></div>
       <div class="content audio-table-content"><div class="audio-workflow"><span>① 选择语言</span><span>② 修改文案 / 替换音频</span><span>③ 试听核对</span><span>④ 提交审核与下发</span></div><div class="table-wrap"><table class="audio-file-table"><thead><tr><th>Sound ID</th><th>文件名 / 资源名</th><th>播报文案 · ${esc(localeName(state.locale))}</th><th>音频文件与试听</th><th>操作</th></tr></thead><tbody>${items.map(a=>{
         const it=audioItem(a.id),asset=allAssets().find(x=>x.id===it.clips?.[state.locale]),url=blobUrls[asset?.id];
@@ -598,6 +596,11 @@
       applied: Object.values(ds).filter(x => x.state === 'applied').length,
       failed: Object.values(ds).filter(x => x.state === 'failed').length
     };
+    const unknownSn = targets.filter(sn => !deviceBySn(sn));
+    const baselineStale = r.baseVersion != null && r.baseVersion < bundle().version && !r.baselineAck;
+    const priorSn = new Set(store.releases.filter(x => x.id !== r.id).flatMap(x => x.targets || []));
+    const reuseSn = targets.filter(sn => priorSn.has(sn)).length;
+    const newSn = targets.length - reuseSn;
     const rows = targets.map(sn => {
       const d = deviceBySn(sn) || { sn, model: r.model, group: '—', client: '—', content: 0 };
       const st = ds[sn] || { state: 'pending', progress: 0 };
@@ -616,9 +619,9 @@
         <div><h2>${esc(r.id)}</h2><p class="muted small">${esc(r.type)} · ${esc(r.end)} / ${esc(r.model)} · ${esc(r.at || '')} · ${esc(r.by || 'lin')}</p></div>
         <div class="row">
           ${r.status === 'review' ? `<button data-act="approve" ${can('review') ? '' : 'disabled title="需要审核角色"'}>审核通过</button><button class="primary" disabled title="需审核通过">发布</button>` : ''}
-          ${r.status === 'approved' ? `<button class="primary" data-act="publish" ${can('publish') ? '' : 'disabled title="需要发布角色"'}>开始下发</button>` : ''}
+          ${r.status === 'approved' ? `<button class="primary" data-act="publish" ${can('publish') && !baselineStale ? '' : 'disabled title="' + (baselineStale ? '基线已更新，请先确认' : '需要发布角色') + '"'}>开始下发</button>` : ''}
           ${r.status === 'rolling' ? `<button data-act="simulate-idle">模拟设备空闲窗口</button><button data-act="pause" ${can('publish') ? '' : 'disabled title="需要发布角色"'}>暂停</button>` : ''}
-          ${r.status === 'completed' ? `<button data-act="rollback" ${can('publish') ? '' : 'disabled title="需要发布角色"'}>回滚到 v${r.from}</button>` : ''}
+          ${r.status === 'completed' ? `<button data-act="fork-release" data-release="${esc(r.id)}">继续修改</button><button data-act="rollback" ${can('publish') ? '' : 'disabled title="需要发布角色"'}>回滚到 v${r.from}</button>` : ''}
           ${r.status === 'paused' ? `<button data-act="publish" ${can('publish') ? '' : 'disabled'}>继续</button><button data-act="rollback" ${can('publish') ? '' : 'disabled'}>回滚</button>` : ''}
         </div>
       </div>
@@ -628,6 +631,12 @@
         <div class="card"><span class="muted small">目标设备</span><div class="number">${targets.length}</div><span class="small muted">不兼容 ${stats.skipped} 台</span></div>
         <div class="card"><span class="muted small">已生效</span><div class="number">${stats.applied}</div><span class="small muted">等待生效 ${stats.ready} · 失败 ${stats.failed}</span></div>
       </div>
+      ${baselineStale ? `<div class="release-warn"><div><b>基线已更新</b><span>提交时基于 v${r.baseVersion}，当前 v${bundle().version}</span></div><button class="small" data-act="ack-baseline">确认继续</button></div>` : ''}
+      ${r.status === 'review' || r.status === 'approved' ? `<section class="release-sn">
+        <div class="release-sn-head"><h3>下发设备</h3><span class="muted small" data-sn-count>${targets.length} 台 · 新增 ${newSn} · 复用 ${reuseSn}${unknownSn.length?' · '+unknownSn.length+' 个未登记':''}</span></div>
+        <textarea rows="3" data-act="release-sn" placeholder="每行一个 SN，也可用逗号分隔；可直接粘贴代理商名单">${esc(targets.join('\n'))}</textarea>
+        <div class="row"><button class="quiet small" data-act="release-sn-all">填入本机型全部设备</button><button class="quiet small" data-act="sn-from-last">复用上次名单</button><span class="hint">内容按机型编辑，SN 只决定这次下发给谁</span></div>
+      </section>` : ''}
       ${r.status === 'review' || r.status === 'approved' ? preflightHTML(r, stats) : ''}
       ${(r.changes || []).length ? diffTable(r) : ''}
       <div class="table-wrap"><table>
@@ -663,7 +672,7 @@
   /* ---------------- 视图：内容包总览 ---------------- */
   function viewOverview() {
     const end=D.ends.find(e=>e.id===state.end)||D.ends[0],mobile=end.id==='mobile';
-    return `<div class="content unified-entry"><header class="home-head"><div class="entry-eyebrow">CONTENT WORKSPACE / 内容工作台</div><h1>让每一份内容，<br><span>在正确的终端呈现。</span></h1><p>选择应用${mobile?'':'与机型'}，然后进入需要维护的版本。</p></header><section class="entry-filters"><h3><span class="step-index">01</span> 选择应用端</h3><div class="end-filter">${D.ends.map(e=>`<button data-act="entry-end" data-end="${e.id}" aria-pressed="${state.end===e.id}">${svg(e.id==='mobile'?'phone':'device')}<span><b>${esc(e.name)}</b><small>${e.id==='gmind'?'机器人本体屏':e.id==='deploy'?'机器人部署与维护':'移动端产品服务'}</small></span><i class="selection-check">${state.end===e.id?'✓':'→'}</i></button>`).join('')}</div>${mobile?'<p class="hint">掌上高仙使用独立 App 版本，无需选择机型。</p>':`<h3><span class="step-index">02</span> 选择机器人机型</h3><div class="model-filter">${D.models.map(m=>`<button data-act="select-model" data-model="${m}" aria-pressed="${state.model===m}" class="${state.model===m?'primary':''}">${m}</button>`).join('')}</div>`}</section><div class="selection-section-title"><h2>${esc(end.name)}${mobile?'':' · '+esc(state.model)}</h2><span>选择版本</span></div><div class="version-cards">${D.branches.filter(b=>b.line===(mobile?'mobile':'robot')).map(b=>`<button class="version-card" data-act="entry-version" data-branch="${b.id}"><span class="ver-kicker">v${esc(b.client)}${b.released?' · '+esc(b.released):''}</span><h2>${esc(b.name)}</h2><div class="version-card-foot"><span>UI · 素材${mobile?'':' · 音频'}</span><strong>进入工作区 →</strong></div></button>`).join('')}</div></div>`;
+    return `<div class="content unified-entry"><header class="home-head"><div><div class="entry-eyebrow">CONTENT WORKSPACE / 内容工作台</div><h1>让每一份内容，<br><span>在正确的终端呈现。</span></h1><p>选择应用${mobile?'':'与机型'}，然后进入需要维护的版本。</p></div><div class="entry-links"><button data-act="view" data-view="drafts"><span>草稿箱</span><b>${store.releases.filter(r=>r.status==='review').length + Object.keys(store.edits||{}).reduce((a,k)=>a+(Object.values(store.edits[k]||{}).some(p=>Object.keys(p).length)?1:0),0)}</b></button><button data-act="view" data-view="publish"><span>发布中心</span><b>${store.releases.filter(r=>r.status==='review'||r.status==='approved'||r.status==='rolling').length}</b></button></div></header><section class="entry-filters"><h3><span class="step-index">01</span> 选择应用端</h3><div class="end-filter">${D.ends.map(e=>`<button data-act="entry-end" data-end="${e.id}" aria-pressed="${state.end===e.id}">${svg(e.id==='mobile'?'phone':'device')}<span><b>${esc(e.name)}</b><small>${e.id==='gmind'?'机器人本体屏':e.id==='deploy'?'机器人部署与维护':'移动端产品服务'}</small></span><i class="selection-check">${state.end===e.id?'✓':'→'}</i></button>`).join('')}</div>${mobile?'<p class="hint">掌上高仙使用独立 App 版本，无需选择机型。</p>':`<h3><span class="step-index">02</span> 选择机器人机型</h3><div class="model-filter">${D.models.map(m=>`<button data-act="select-model" data-model="${m}" aria-pressed="${state.model===m}" class="${state.model===m?'primary':''}">${m}</button>`).join('')}</div>`}</section><div class="selection-section-title"><h2>${esc(end.name)}${mobile?'':' · '+esc(state.model)}</h2><span>选择版本</span></div><div class="version-cards">${D.branches.filter(b=>b.line===(mobile?'mobile':'robot')).map(b=>`<button class="version-card" data-act="entry-version" data-branch="${b.id}"><span class="ver-kicker">v${esc(b.client)}${b.released?' · '+esc(b.released):''}</span><h2>${esc(b.name)}</h2><div class="version-card-foot"><span>UI · 素材${mobile?'':' · 音频'}</span><strong>进入工作区 →</strong></div></button>`).join('')}</div></div>`;
   }
   function viewSelect(){return viewOverview();}
   function confirmAssetApply(assetId) {
@@ -897,11 +906,7 @@
     const toggle=(key,label,on)=>`<div class="setting-row"><span class="setting-label">${label}</span><label class="switch"><input type="checkbox" data-act="setting-bool" data-key="${key}" ${on?'checked':''} aria-label="${label}"><span></span></label></div>`;
     return `<div class="toolbar"><div class="row spread"><div class="page-head"><h1>设置</h1></div><div class="row"><span class="muted small">只影响本机</span></div></div></div>
     <div class="content settings-page">
-      <section class="settings-block"><h3>角色与权限</h3>
-        <div class="table-wrap"><table class="perm-table"><thead><tr><th>角色</th>${perms.map(p=>`<th>${p[0]}</th>`).join('')}</tr></thead><tbody>
-          ${ROLES.map(r=>`<tr><td><b>${esc(r.name)}</b>${r.id===state.role?'<span class="tag gray">当前</span>':''}</td>${perms.map(p=>`<td class="${r.perms.includes(p[1])?'yes':'no'}">${r.perms.includes(p[1])?'✓':'—'}</td>`).join('')}</tr>`).join('')}
-        </tbody></table></div>
-      </section>
+
       <section class="settings-block"><h3>内容</h3>
         <div class="setting-row"><span class="setting-label">默认语言</span><select data-act="setting-select" data-key="defaultLocale" aria-label="默认语言">${D.locales.map(l=>`<option value="${l.id}" ${st.defaultLocale===l.id?'selected':''}>${esc(l.name)}</option>`).join('')}</select></div>
         <div class="setting-row"><span class="setting-label">允许格式</span><div class="chip-row">${[['png','PNG'],['jpg','JPG'],['webp','WebP'],['mp4','MP4']].map(([k,n])=>`<button class="chip ${st.formats[k]?'on':''}" data-act="setting-format" data-format="${k}" aria-pressed="${!!st.formats[k]}">${n}</button>`).join('')}</div></div>
@@ -920,6 +925,40 @@
       <section class="settings-block"><h3>本机数据</h3>
         <div class="setting-row"><span class="setting-label">草稿与配置</span><div class="row"><button data-act="export-data">导出 JSON</button><button class="danger" data-act="clear-data">清除</button></div></div>
         <div class="setting-row"><span class="setting-label">内置演示数据</span><button class="quiet" data-act="reset">重置演示</button></div>
+      </section>
+    </div>`;
+  }
+
+  function viewDrafts() {
+    const pending = store.releases.filter(r => r.status === 'review' || r.status === 'approved');
+    const editing = [];
+    Object.keys(store.edits || {}).forEach(k => {
+      const pages = store.edits[k] || {};
+      const n = Object.keys(pages).reduce((a, p) => a + Object.keys(pages[p] || {}).length, 0);
+      if (!n) return;
+      const [branch, end, model] = k.split('|');
+      editing.push({ key: k, branch, end, model, n, base: (store.bundles[k] || {}).version || 1 });
+    });
+    const pendingRows = pending.map(r => `<tr>
+      <td><b>${esc(r.title || r.id)}</b><div class="small muted">${esc(r.id)} · ${esc(r.note || '')}</div></td>
+      <td>${esc(r.branch || '')} · ${esc(r.end || '')} / ${esc(r.model || '')}</td>
+      <td>${(r.changes || []).length} 处<div class="small muted">基于 v${r.baseVersion || '—'}</div></td>
+      <td class="small muted">${esc(r.at || '')}</td>
+      <td><span class="state ${r.status === 'approved' ? 's-ready' : ''}">${r.status === 'approved' ? '已审核' : '待审核'}</span></td>
+      <td><button class="quiet small" data-act="open-release" data-release="${esc(r.id)}">去发布中心</button></td>
+    </tr>`).join('');
+    const editingRows = editing.map(e => `<tr>
+      <td><b>${esc(e.branch)}</b><div class="small muted">${esc(e.end)} / ${esc(e.model)} · 基于 v${e.base}</div></td>
+      <td>${e.n} 处未提交</td>
+      <td><button class="quiet small" data-act="draft-diff" data-key="${esc(e.key)}">查看改动</button><button class="quiet small" data-act="resume-draft" data-key="${esc(e.key)}">继续编辑</button></td>
+    </tr>`).join('');
+    return `<div class="toolbar"><div class="row spread"><div class="page-head"><h1>草稿箱</h1><span class="muted small">未发布的修改都在这里</span></div><div class="row"><button class="quiet small" data-act="view" data-view="overview">返回首页</button></div></div></div>
+    <div class="content">
+      <section class="settings-block"><h3>编辑中</h3>
+        <div class="table-wrap"><table><thead><tr><th>版本线 / 范围</th><th>改动</th><th></th></tr></thead><tbody>${editingRows || '<tr><td colspan="3" class="empty">没有未提交的修改</td></tr>'}</tbody></table></div>
+      </section>
+      <section class="settings-block"><h3>已提交待发布</h3>
+        <div class="table-wrap"><table><thead><tr><th>草稿</th><th>范围</th><th>改动</th><th>提交时间</th><th>状态</th><th></th></tr></thead><tbody>${pendingRows || '<tr><td colspan="6" class="empty">没有待发布的草稿</td></tr>'}</tbody></table></div>
       </section>
     </div>`;
   }
@@ -1013,6 +1052,7 @@
     else if (state.view === 'assets') html = viewAssets();
     else if (state.view === 'i18n') html = viewI18n();
     else if (state.view === 'settings') html = settingsView();
+    else if (state.view === 'drafts') html = viewDrafts();
     else if (state.view === 'editor') html = viewEditor();
     else if (state.view === 'audio') html = viewAudio();
     else html = viewPublish();
@@ -1114,6 +1154,59 @@
       return;
     }
     if (act === 'confirm-clear-data') { localStorage.removeItem(KEY); location.reload(); return; }
+    if (act === 'open-release') {
+      const r = store.releases.find(x => x.id === el.dataset.release); if (!r) return;
+      if (r.branch) state.branch = r.branch; if (r.end) state.end = r.end; if (r.model) state.model = r.model;
+      state.releaseId = r.id; state.view = 'publish'; location.hash = 'publish'; render(); return;
+    }
+    if (act === 'draft-diff') {
+      const k = String(el.dataset.key || '');
+      const pages = store.edits[k] || {};
+      const rows = [];
+      Object.keys(pages).forEach(pid => {
+        const tpl = template(pid);
+        Object.keys(pages[pid] || {}).forEach(sid => {
+          const slot = tpl?.slots.find(x => x.id === sid);
+          rows.push(`<div class="usage-row"><span>${esc(tpl?.name || pid)} · ${esc(slot?.label || sid)}</span><i>${esc(slot?.kind || '')}</i></div>`);
+        });
+      });
+      openModal(`<h2>草稿改动</h2><p class="muted small">${esc(k.split('|').join(' · '))}</p><div class="usage-list">${rows.join('') || '<p class="hint">没有改动</p>'}</div><div class="modal-actions"><button data-act="close">关闭</button></div>`);
+      return;
+    }
+    if (act === 'resume-draft') {
+      const [branch, end, model] = String(el.dataset.key || '').split('|');
+      if (branch) state.branch = branch; if (end) state.end = end; if (model) state.model = model;
+      normalizeVersionContext(); restorePage(); state.view = 'editor'; location.hash = 'editor'; render(); return;
+    }
+    if (act === 'goto-publish') {
+      const id = el.dataset.release;
+      closeModal();
+      if (id) state.releaseId = id;
+      state.view = 'publish'; location.hash = 'publish'; render();
+      return;
+    }
+    if (act === 'ack-baseline') { const r = curRelease(); if (r) { r.baselineAck = true; save(); render(); toast('已确认基线变更'); } return; }
+    if (act === 'sn-from-last') {
+      const r = curRelease(); if (!r) return;
+      const last = store.releases.filter(x => x.id !== r.id && (x.targets || []).length).slice(-1)[0];
+      if (!last) return toast('还没有可复用的名单');
+      r.targets = [...new Set(last.targets)]; r.deviceState = {}; save(); render();
+      toast('已复用 ' + last.id + ' 的设备名单'); return;
+    }
+    if (act === 'fork-release') {
+      const r = store.releases.find(x => x.id === el.dataset.release); if (!r) return;
+      if (r.branch) state.branch = r.branch; if (r.end) state.end = r.end; if (r.model) state.model = r.model;
+      normalizeVersionContext();
+      const b = bkey(); store.edits[b] = store.edits[b] || {};
+      Object.entries(r.snapshot || {}).forEach(([page, slots]) => { store.edits[b][page] = Object.assign({}, store.edits[b][page] || {}, clone(slots)); });
+      save(); restorePage(); state.view = 'editor'; location.hash = 'editor'; render();
+      toast('已基于 ' + r.id + ' 创建新草稿'); return;
+    }
+    if (act === 'release-sn-all') {
+      const r = curRelease(); if (!r) return;
+      r.targets = store.devices.filter(d => d.model === r.model).map(d => d.sn);
+      r.deviceState = {}; save(); render(); return;
+    }
     if (act === 'asset-tab') { state.assetTab = el.dataset.tab; render(); return; }
     if (act === 'publish-tab') { state.publishTab = el.dataset.tab; render(); return; }
     if (act === 'reset') {
@@ -1136,7 +1229,7 @@
     if (act === 'audio-item') { state.audioId = el.dataset.audio; render(); return; }
     if (act === 'play-audio') { playAudio(); return; }
     if (act === 'upload-audio') { state.audioId=el.dataset.audio||state.audioId; uploadAudio(); return; }
-    if (act === 'new-release') { submitRelease(); return; }
+    if (act === 'new-release') { submitRelease(true); return; }
     if (act === 'open-release') { state.releaseId = el.dataset.id; render(); return; }
     if (act === 'approve') { if (!can('review')) { toast('只有审核角色可以通过'); return; } const r = curRelease(); if (r) { r.status = 'approved'; save(); render(); toast('审核通过，等待发布'); } return; }
     if (act === 'publish') { if (!can('publish')) { toast('只有发布管理员可以下发'); return; } startRelease(); return; }
@@ -1156,6 +1249,14 @@
     if(t.matches('[data-audio-scene]')) {state.scene=t.value;render();return;}
     if(t.dataset.act==='canvas-zoom'){state.zoom=t.value;rememberPage();render();return;}
     if (t.matches('[data-role]')) { state.role = t.value; save(); render(); return; }
+    if (t.dataset.act === 'release-sn') {
+      const r = curRelease(); if (!r) return;
+      r.targets = [...new Set(t.value.split(/[\s,，;；]+/).map(x => x.trim()).filter(Boolean))];
+      r.deviceState = {}; save();
+      const c = document.querySelector('[data-sn-count]');
+      if (c) { const unk = r.targets.filter(sn => !deviceBySn(sn)).length; c.textContent = r.targets.length + ' 台' + (unk ? ' · ' + unk + ' 个未登记' : ''); }
+      return;
+    }
     if (t.dataset.act === 'setting-select') { store.settings = settingsDefaults(); store.settings[t.dataset.key] = t.value; save(); toast('已保存'); return; }
     if (t.dataset.act === 'setting-number') { store.settings = settingsDefaults(); store.settings[t.dataset.key] = Number(t.value) || 0; save(); return; }
     if (t.dataset.act === 'setting-bool') { store.settings = settingsDefaults(); store.settings[t.dataset.key] = t.checked; save(); return; }
@@ -1175,6 +1276,7 @@
 
   app.addEventListener('input', e => {
     const t = e.target;
+    if(t.dataset.submitName!==undefined){state.submitName=t.value;return;}
     if(t.dataset.act==='dock-search'){state.dockQuery=t.value;const pos=t.selectionStart;render();const input=document.querySelector('[data-act="dock-search"]');input.focus();input.setSelectionRange(pos,pos);return;}
     if(t.dataset.act==='audio-search'){state.audioQ=t.value;const pos=t.selectionStart;render();const input=document.querySelector('[data-act="audio-search"]');input.focus();input.setSelectionRange(pos,pos);return;}
     if (t.dataset.act === 'page-search') { state.pageQuery=t.value; const pos=t.selectionStart; render(); const input=document.querySelector('[data-act="page-search"]'); input.focus(); input.setSelectionRange(pos,pos); return; }
@@ -1220,7 +1322,7 @@
       store.audio[audioKey(id)] = Object.assign({}, audioPatch(id), { text, textVersion: (it.textVersion || 0) + 1, dirty:true, changedLocales:{...(it.changedLocales||{}),[t.dataset.locale]:true} });
       save();
       const row=t.closest('[data-audio-row]');if(row)row.querySelector('.audio-row-status').textContent=audioRowStatus(audioItem(id));
-      const submit=document.querySelector('[data-act="submit"]');if(submit){submit.disabled=!can('submit');submit.textContent='提交下发';}
+      const submit=document.querySelector('[data-act="submit"]');if(submit){submit.disabled=!can('submit');submit.textContent='提交审核';}
       return;
     }
   });
@@ -1320,16 +1422,22 @@
     toast(next === 'sel' ? '查看选中态，不计入待发布' : '查看未选中态，不计入待发布');
   }
 
-  function submitRelease() {
+  function submitRelease(fromPublish) {
     if (!can('submit')) { toast('当前角色不能提交审核'); return; }
     const changes = pendingChanges();
     if (!changes.length) { toast('没有待发布的改动'); return; }
     if(translationIssues().length) { toast('请先完成多语言翻译校对'); return; }
     if(audioIssues().length) return toast('请补充播报文案，并为已修改语言上传匹配音频后再提交');
+    const pendingDup = store.releases.find(x => x.branch === state.branch && x.end === state.end && x.model === contextModel() && (x.status === 'review' || x.status === 'approved'));
+    if (pendingDup && !fromPublish) {
+      state.releaseId = pendingDup.id; state.view = 'publish'; location.hash = 'publish'; render();
+      toast('该范围已有待发布草稿 ' + pendingDup.id + '，请先处理');
+      return;
+    }
     const b = bundle();
     const rel = {
       id: 'REL-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + String(store.releases.length + 1).padStart(2, '0'),
-      branch:state.branch, versionLine:currentBranch().line, languageChanges:translationManifest(), snapshot:clone(store.edits[bkey()]||{}), beforeContent:clone(store.content[bkey()]||{}), beforeAssetOverrides:clone(store.publishedAssetOverrides?.[bkey()]||{}), assetOverridesSnapshot:clone(store.assetOverrides?.[bkey()]||{}), audioSnapshot:clone(Object.fromEntries(Object.entries(store.audio).filter(([k,v])=>k.startsWith(bkey()+'|')&&v.dirty))), type: '内容发布', end: state.end, model: contextModel(), from: b.version, to: b.version + 1,
+      branch:state.branch, versionLine:currentBranch().line, baseVersion:(bundle().version||1), title:(state.submitName||'').trim(), languageChanges:translationManifest(), snapshot:clone(store.edits[bkey()]||{}), beforeContent:clone(store.content[bkey()]||{}), beforeAssetOverrides:clone(store.publishedAssetOverrides?.[bkey()]||{}), assetOverridesSnapshot:clone(store.assetOverrides?.[bkey()]||{}), audioSnapshot:clone(Object.fromEntries(Object.entries(store.audio).filter(([k,v])=>k.startsWith(bkey()+'|')&&v.dirty))), type: '内容发布', end: state.end, model: contextModel(), from: b.version, to: b.version + 1,
       status: 'review', by: 'lin', at: new Date().toLocaleString('zh-CN', { hour12: false }).slice(0, 16),
       note: `本次修改 ${new Set(changes.map(c => c.pageId)).size} 个页面、${changes.length} 处内容`,
       changes: changes.map(c => ({ pageId: c.pageId, page: c.pageName, slot: c.slotLabel, kind: c.kind, before:c.before, after: c.after })),
@@ -1337,8 +1445,9 @@
       deviceState: {}
     };
     rel.draftFingerprint=draftFingerprint();store.releases.push(rel); save();
-    state.releaseId = rel.id; state.view = 'publish'; location.hash = 'publish';
-    render(); toast('已提交审核 · ' + rel.id);
+    state.submitName = '';
+    state.releaseId = rel.id; state.view = 'publish'; location.hash = 'publish'; render();
+    toast('已提交审核 · ' + rel.id + '，填写设备 SN 后可下发');
   }
 
   function curRelease() { return store.releases.find(r => r.id === state.releaseId); }
@@ -1606,7 +1715,7 @@
     openModal(`<h2>发布前检查</h2><p>${esc(branchName())} / ${esc(state.end)} / ${esc(contextLabel())}</p><div class="translation-steps"><span>翻译校对</span><span>提交审核</span><span>设备下发</span></div><p>${changes.length} 处内容改动 · ${issues.length} 项翻译待处理 · ${audioProblems.length} 项音频待处理</p>
       ${issues.length?`<div class="publish-issues">${issues.map(x=>`<button data-act="translate-slot" data-page="${x.pageId}" data-slot="${x.slotId}" data-locale="${x.locale}"><span>${esc(x.label)} · ${esc(localeName(x.locale))}</span><b>${esc(x.reason)} →</b></button>`).join('')}</div>`:'<p class="translation-ok">✓ 本次同步任务已完成语言校对</p>'}
       ${audioProblems.length?`<div class="publish-issues">${audioProblems.map(x=>`<p>${esc(x.id)} · ${esc(localeName(x.locale))}：${esc(x.reason)}</p>`).join('')}</div>`:''}
-      <p class="hint">审核通过后，各语言文案随同一内容版本下发。设备按当前应用语言读取，切换语言无需重新下载。音频文案修改仍需上传对应语言音频。</p><div class="locked-note">当前为本机演示，审核与下发不连接真实机器人。</div><div class="modal-actions"><button data-act="close">继续编辑</button><button class="primary" data-act="translation-submit" ${!issues.length&&!audioProblems.length&&changes.length&&can('submit')?'':'disabled'}>提交审核</button></div>`, 'translation-dialog');
+      <p class="hint">审核通过后，各语言文案随同一内容版本下发。设备按当前应用语言读取，切换语言无需重新下载。音频文案修改仍需上传对应语言音频。</p><div class="prop"><label for="submit-name">草稿名称</label><input id="submit-name" data-submit-name placeholder="例如：S 机型 12 月告警文案" value="${esc(state.submitName || '')}"></div><div class="locked-note">当前为本机演示，审核与下发不连接真实机器人。</div><div class="modal-actions"><button data-act="close">继续编辑</button><button class="primary" data-act="translation-submit" ${!issues.length&&!audioProblems.length&&changes.length&&can('submit')?'':'disabled'}>提交审核</button></div>`, 'translation-dialog');
   }
   document.addEventListener('input',e=>{
     const locale=e.target.dataset.translationInput;

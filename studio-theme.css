@@ -28,3 +28,11 @@ body{background:var(--surface);-webkit-font-smoothing:antialiased}button,input,s
 
 /* 替换素材置顶后与下方属性区分隔 */
 .right .material-dock{border-top:0!important;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:16px}
+
+/* 首页两个入口 */
+.home-head{display:flex;align-items:flex-end;justify-content:space-between;gap:32px}
+.entry-links{display:flex;gap:10px;flex:none;padding-bottom:2px}
+.entry-links button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:124px;padding:11px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;text-align:left;box-shadow:none}
+.entry-links button:hover{border-color:#b3bfdf;box-shadow:0 4px 14px #2537570a}
+.entry-links span{font-size:12px;color:#6b7890}
+.entry-links b{font-size:19px;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.2}
