@@ -464,6 +464,9 @@ window.APP_DATA = (() => {
       text: {'zh-Hans':text}, coverBackground:'#f9fcff', timing:'next_enter' });
   });
 
+  const AUDIO_SAMPLES = { '01011': '01011-task_pause', '01012': '01012-continuetask', '01016': '01016-init_succeed', '01021': '01021-checkfloor', '01045': '01045-booster' };
+  audio.forEach(a => { if (AUDIO_SAMPLES[a.id]) a.src = { 'zh-Hans': 'assets/audio/' + AUDIO_SAMPLES[a.id] + '.wav' }; });
+
   const branchPages = Object.fromEntries(branches.map(b => [b.id, pages.filter(p=>b.ends.includes(p.end)).map(p => p.id)]));
   const branchAudio = Object.fromEntries(branches.map(b=>[b.id,b.line==='robot'?audio.map(a=>a.id):[]]));
   return { branchAudio, branchPages, nativePreviewPages, nativeDemoAssets, mobileModels, ends, models, locales, branches, capabilities, assets, templates, pages, audio, devices, bundles, releases, audioScenes, audit };
