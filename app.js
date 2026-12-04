@@ -280,6 +280,7 @@
   function header() {
     const end = D.ends.find(e => e.id === state.end);
     if (state.view === 'editor') return editorHeader();
+    if(['overview','select'].includes(state.view))return `<header class="top entry-top"><div class="wordmark"><span class="studio-monogram">C</span>Content Studio<span>内容资产管理</span></div><div class="entry-top-meta"><span class="prototype-tag">交互原型</span><span class="user-chip">L</span><span>内容工作台</span></div></header>`;
     const versionLabel='内容包 v'+bundle().version;
     const contextTag=state.end==='mobile'?'掌上高仙 · App 版本待确认':`${end.name} · ${contextLabel()} · ${branchName()}`;
     return `<header class="top">
@@ -296,13 +297,9 @@
   }
 
   function rail() {
-    const active = ['editor','select'].includes(state.view) ? 'overview' : state.view;
-    return `<nav class="rail">${VIEWS.map(v => `
-      <button data-act="view" data-view="${v.id}" class="${active === v.id ? 'active' : ''}">
-        ${svg(v.icon)}<span>${v.name}</span>
-      </button>`).join('')}
-      <div class="avatar" title="演示账号">lin</div>
-    </nav>`;
+    if(['overview','select'].includes(state.view))return '';
+    const items=[['editor','UI','device'],['audio','音频','audio'],['assets','素材库','image']];
+    return `<nav class="rail" aria-label="工作区导航"><button data-act="view" data-view="overview" title="返回应用与版本选择">${svg('back')}<span>返回</span></button>${items.map(([id,name,icon])=>`<button data-act="view" data-view="${id}" class="${state.view===id?'active':''}" ${id==='audio'&&state.end==='mobile'?'disabled title="此 App 原型未配置音频"':''}>${svg(icon)}<span>${name}</span></button>`).join('')}<div class="avatar">lin</div></nav>`;
   }
 
   function contextBar() {
@@ -407,9 +404,8 @@
         <div class="canvas-stage"><div class="canvas-head row spread"><span class="canvas-title"><b>${esc(page.name)}</b> · ${state.stateView?.[state.slot]==='sel'?'选中状态':'默认状态'}<em class="selected-chip">${state.slot?('已选：'+esc(selectionName(tpl?.slots.find(x=>x.id===state.slot)))):'点击区域选择'}</em><em class="overflow-badge" data-overflow-badge></em><em class="missing-badge" data-missing-badge></em>${state.saveFlash?'<em class="save-flash" data-save-flash>已保存 '+state.saveFlash+'</em>':''}</span><select data-act="canvas-zoom" aria-label="画布缩放">${['fit','50','75','100','125'].map(z=>`<option value="${z}" ${state.zoom===z?'selected':''}>${z==='fit'?'适应画板':z+'%'}</option>`).join('')}</select></div>
         <div class="canvas-wrap">${tpl?`<div class="screen ${state.end==='mobile'?'is-phone':''}">${pageHTML(tpl,{published:state.comparePublished})}</div>`:`<div class="no-template"><b>${esc(page.name)}</b><p>当前案例暂不可预览。</p><p class="hint">${esc(page.note||'')}</p></div>`}</div>
         <div class="canvas-caption">${svg('eye')} ${state.comparePublished?'修改前 · 已发布':'当前草稿'} · ${esc(D.locales.find(l=>l.id===state.locale).name)}<span>原型预览</span></div></div>
-        ${materialDock(tpl)}
-      </section>
-      <aside class="right">${tpl?inspector(tpl):pageInfo(page)}</aside>
+        </section>
+      <aside class="right">${tpl?inspector(tpl):pageInfo(page)}${materialDock(tpl)}</aside>
     </div>
     <footer class="studio-footer"><span class="draft-indicator">● <span data-save-label>${saveStatus()}</span><small>保存不会更新设备</small></span><span>${tpl?`${tpl.designWidth||1024} × ${Math.round((tpl.designWidth||1024)/tpl.ratio)} · `:''}<span data-zoom-label>适应画板</span></span><div class="row"><button class="quiet small" data-act="translation-center">${svg('globe')} 翻译待办 <span data-translation-count>${translationIssues().length||''}</span></button><button class="small" data-act="view" data-view="publish">发布中心</button></div></footer>`;
   }
@@ -486,11 +482,12 @@
     return list;
   }
   function materialDock(tpl) {
+    state.dockCollapsed=false;
     const slot=tpl?.slots.find(s=>s.id===state.slot),replaceable=slot&&['icon','mode','image','video'].includes(slot.kind);
     const items=dockAssets(slot),current=slot?value(tpl.id,slot).asset:null;
     const selected=items.some(a=>a.id===state.dockSelectedAsset)?state.dockSelectedAsset:null;
     const needsReplace=!!selected&&selected!==current;
-    return `<section class="material-dock ${state.dockCollapsed?'collapsed':''}" aria-label="底部素材库" style="${state.dockCollapsed?'':'height:'+(state.dockHeight||250)+'px'}">${!state.dockCollapsed?`<div class="dock-resizer" role="separator" tabindex="0" aria-label="调整素材栏高度" aria-orientation="horizontal" aria-valuemin="236" aria-valuemax="${Math.round(window.innerHeight*.5)}" aria-valuenow="${state.dockHeight||250}"></div>`:''}<div class="dock-heading"><div><b>${replaceable?'替换素材':'本页可替换区域'}</b><span>${slot?esc(selectionName(slot)):'先选择要编辑的区域'}</span></div><div class="row">${replaceable?`<input class="search" data-act="dock-search" aria-label="搜索可替换素材" placeholder="搜索素材…" value="${esc(state.dockQuery||'')}"><button class="${needsReplace?'primary':'quiet'} apply-selected-asset-button" data-act="apply-selected-asset" data-asset="${esc(selected||'')}" ${can('edit')&&!state.comparePublished?'':'disabled'}>${svg('check')} 应用替换</button><button class="quiet small dock-upload-button" data-act="upload-open" aria-label="上传素材并替换当前区域" title="上传素材并替换当前区域" ${can('edit')&&!state.comparePublished?'':'disabled'}>${svg('upload')} 上传素材</button>`:''}<button class="quiet small dock-collapse-button" data-act="dock-toggle" aria-label="${state.dockCollapsed?'展开':'收起'}素材库" title="${state.dockCollapsed?'展开':'收起'}素材库" aria-expanded="${!state.dockCollapsed}">${state.dockCollapsed?'展开':'收起'}</button></div></div>
+    return `<section class="material-dock ${state.dockCollapsed?'collapsed':''}" aria-label="区域素材库" style="${state.dockCollapsed?'':'height:'+(state.dockHeight||250)+'px'}">${!state.dockCollapsed?`<div class="dock-resizer" role="separator" tabindex="0" aria-label="调整素材栏高度" aria-orientation="horizontal" aria-valuemin="236" aria-valuemax="${Math.round(window.innerHeight*.5)}" aria-valuenow="${state.dockHeight||250}"></div>`:''}<div class="dock-heading"><div><b>${replaceable?'替换素材':'本页可替换区域'}</b><span>${slot?esc(selectionName(slot)):'先选择要编辑的区域'}</span></div><div class="row">${replaceable?`<input class="search" data-act="dock-search" aria-label="搜索可替换素材" placeholder="搜索素材…" value="${esc(state.dockQuery||'')}"><button class="${needsReplace?'primary':'quiet'} apply-selected-asset-button" data-act="apply-selected-asset" data-asset="${esc(selected||'')}" ${can('edit')&&!state.comparePublished?'':'disabled'}>${svg('check')} 应用替换</button><button class="quiet small dock-upload-button" data-act="upload-open" aria-label="上传素材并替换当前区域" title="上传素材并替换当前区域" ${can('edit')&&!state.comparePublished?'':'disabled'}>${svg('upload')} 上传素材</button>`:''}<button class="quiet small dock-collapse-button" data-act="dock-toggle" aria-label="${state.dockCollapsed?'展开':'收起'}素材库" title="${state.dockCollapsed?'展开':'收起'}素材库" aria-expanded="${!state.dockCollapsed}">${state.dockCollapsed?'展开':'收起'}</button></div></div>
       ${!state.dockCollapsed?`${replaceable?`<div class="dock-filters">${[['all','兼容素材'],['current','当前使用'],['recent','最近上传'],['favorites','收藏']].map(([id,label])=>`<button data-act="dock-filter" data-filter="${id}" aria-pressed="${(state.dockFilter||'all')===id}">${label}</button>`).join('')}</div>`:''}<div class="dock-cards">${replaceable?(items.map(a=>`<div class="dock-item"><button class="dock-asset ${a.id===selected?'selected':''} ${a.id===current?'is-current':''}" data-act="dock-select-asset" data-asset="${a.id}" aria-pressed="${a.id===selected}" title="选择 ${esc(assetLabel(a))}"><span class="dock-thumbnail">${assetBlob(a.id)?(a.kind==='video'?`<video muted preload="metadata" src="${assetBlob(a.id)}"></video>`:`<img src="${assetBlob(a.id)}" alt="">`):a.src?`<img src="${esc(a.src)}" alt="">`:svg(a.glyph||a.kind)}</span><b>${esc(assetLabel(a))}</b><small>${a.id===current?'当前正在使用':a.id===selected?'已选为候选':a.nativeCaseOnly?'原型示例素材':a.custom?'已上传素材':'可用素材'}</small></button><button class="favorite-button" data-act="favorite-asset" data-asset="${a.id}" aria-label="收藏 ${esc(assetLabel(a))}" aria-pressed="${!!store.favorites?.includes(a.id)}">${store.favorites?.includes(a.id)?'★':'☆'}</button></div>`).join('')||'<p class="hint">没有匹配素材，可以上传替换。</p>'):(tpl?tpl.slots.map(s=>`<button class="dock-asset ${s.id===state.slot?'selected':''}" data-act="select-slot" data-slot="${s.id}" data-hover-slot="${s.id}"><span class="dock-thumbnail">${svg(s.kind==='text'?'globe':assetOf(value(tpl.id,s))?.glyph||s.kind)}</span><b>${esc(s.label)}</b><small>${kindName(s.kind)}</small></button>`).join(''):'<p class="hint">当前案例没有可配置区域</p>')}</div>`:''}</section>`;
   }
 
@@ -519,12 +516,12 @@
     return `<div class="inspector-head"><div class="inspector-title"><h2>${esc(s.label)}</h2><span class="kind-chip">${kind}</span></div></div>
       ${preview}
       ${textBlock}
-      <section class="inspector-section"><h3 class="section-title">属性</h3><dl class="prop-rows">
+      <details class="inspector-section inspector-details"><summary>素材信息与引用 · ${refs.length} 处</summary><p class="hint">当前替换仅影响 ${esc(tpl.name)} → ${esc(s.label)}，其他引用不会同步修改。</p><dl class="prop-rows">
         ${s.kind!=='text'?`<div><dt>素材</dt><dd>${esc(a?.name||'未设置')}</dd></div><div><dt>来源</dt><dd>${a?.custom?'本机上传':'内置'}</dd></div>`:''}
         <div><dt>适用型号</dt><dd>${esc(models)}</dd></div>
         ${s.kind!=='text'?`<div><dt>引用</dt><dd>${refs.length} 处</dd></div>`:''}
         <div><dt>资源键</dt><dd class="mono">${esc(s.id)}</dd></div>
-      </dl></section>
+      </dl></details>
       ${stateBlock}
       ${draftBlock}`;
   }
@@ -670,15 +667,10 @@
 
   /* ---------------- 视图：内容包总览 ---------------- */
   function viewOverview() {
-    return `<div class="content version-home"><header class="home-head"><h1>版本与内容工作台</h1><p>按客户端版本线管理内容，草稿按机型隔离。</p></header>${[['robot','机器人与部署工具','Gmind 与高仙部署工具共用软件版本，内容草稿按机型隔离'],['mobile','掌上高仙','独立 App 版本线，草稿与素材不按机型拆分']].map(([line,title,note])=>`<section class="version-line" data-version-line="${line}"><div class="selection-section-title"><h2>${title}</h2><span>${note}</span></div><div class="version-cards">${D.branches.filter(b=>b.line===line).map(b=>`<button class="version-card" data-act="select-branch" data-branch="${b.id}"><span class="ver-kicker">${b.client?'软件版本 '+esc(b.client):'App 版本号待确认'}</span><h2>${esc(b.name)}</h2><p>${esc(b.note)}</p><strong>${line==='robot'?'进入机器人内容工作区':'进入 App 内容工作区'} →</strong></button>`).join('')}</div></section>`).join('')}</div>`;
+    const end=D.ends.find(e=>e.id===state.end)||D.ends[0],mobile=end.id==='mobile';
+    return `<div class="content unified-entry"><header class="home-head"><div class="entry-eyebrow">CONTENT WORKSPACE / 内容工作台</div><h1>让每一份内容，<br><span>在正确的终端呈现。</span></h1><p>选择应用${mobile?'':'与机型'}，然后进入需要维护的版本。</p></header><section class="entry-filters"><h3><span class="step-index">01</span> 选择应用端</h3><div class="end-filter">${D.ends.map(e=>`<button data-act="entry-end" data-end="${e.id}" aria-pressed="${state.end===e.id}">${svg(e.id==='mobile'?'phone':'device')}<span><b>${esc(e.name)}</b><small>${e.id==='gmind'?'机器人本体屏':e.id==='deploy'?'机器人部署与维护':'移动端产品服务'}</small></span><i class="selection-check">${state.end===e.id?'✓':'→'}</i></button>`).join('')}</div>${mobile?'<p class="hint">掌上高仙使用独立 App 版本，无需选择机型。</p>':`<h3><span class="step-index">02</span> 选择机器人机型</h3><div class="model-filter">${D.models.map(m=>`<button data-act="select-model" data-model="${m}" aria-pressed="${state.model===m}" class="${state.model===m?'primary':''}">${m}</button>`).join('')}</div>`}</section><div class="selection-section-title"><h2>${esc(end.name)}${mobile?'':' · '+esc(state.model)}</h2><span>选择版本</span></div><div class="version-cards">${D.branches.filter(b=>b.line===(mobile?'mobile':'robot')).map(b=>`<button class="version-card" data-act="entry-version" data-branch="${b.id}"><span class="ver-kicker">${esc(b.client||'App 版本号待确认')}</span><h2>${esc(b.name)}</h2><p>${esc(b.note)}</p><div class="version-card-foot"><span>UI · 素材${mobile?'':' · 音频'}</span><strong>进入工作区 →</strong></div></button>`).join('')}</div></div>`;
   }
-  function viewSelect() {
-    const isMobile=currentBranch().line==='mobile',audioCount=audioDefs(state.model).length;
-    return `<div class="toolbar model-selection-head"><button class="quiet" data-act="view" data-view="overview">${svg('back')} 返回版本工作台</button><h1>${esc(branchName())} · 内容配置</h1><p class="muted">${isMobile?'掌上高仙是独立的机器人管理 App 版本；应用素材可覆盖多个机器人型号，型号在 App 内容里作为素材适用范围管理。':'先选择机器人型号，再进入 Gmind、高仙部署工具或机器人音频。'}</p>
-      ${isMobile?`<div class="mobile-app-scope"><span class="scope-icon">${svg('phone')}</span><div><b>App 版本独立管理</b><span>不随 Gmind / 机器人型号变化 · 素材可标注一个或多个适用型号</span></div><span class="scope-badge">${esc(currentBranch().client||'版本号待确认')}</span></div>`:`<div class="model-filter" aria-label="选择机器人型号">${D.models.map(m=>`<button data-act="select-model" data-model="${m}" aria-pressed="${state.model===m}" class="${state.model===m?'primary':''}">${esc(m)}</button>`).join('')}</div>`}</div>
-      <div class="content model-content"><div class="selection-section-title"><h2>${isMobile?'掌上高仙 · App 页面案例':`${esc(state.model)} · UI 页面`}</h2><span>开发案例原型 · 选择需要查看的端</span></div><div class="ui-entry-cards">${availableEnds().map(e=>`<button class="content-entry" data-act="open-pack" data-end="${e.id}" data-model="${state.model}"><span class="entry-symbol">${svg(e.kind==='phone'?'phone':'device')}</span><h2>${esc(e.name)}</h2><p>${esc(e.note)}</p><div><span>${(NATIVE?.PAGE_IDS[e.id]||[]).length} 个代码绘制案例</span><b>查看案例 →</b></div></button>`).join('')}</div>
-      ${!isMobile?`<div class="selection-section-title"><h2>${esc(state.model)} · 机器人音频</h2><span>按场景与语言维护机器人播报</span></div><button class="content-entry audio-entry" data-act="open-audio"><span class="entry-symbol">${svg('audio')}</span><div><h2>音频与播报文案</h2><p>查看 ID、文件名和文案，替换音频、试听后提交下发。</p><span>${audioCount} 条已登记音频 · ${D.locales.length} 种语言</span></div><b>配置音频 →</b></button>`:''}<p class="hint">${isMobile?'App 内容与机器人软件版本、型号选择相互独立；产品型号由 App 内机器人管理流程呈现。':'UI 与机器人音频使用当前机器人版本；草稿按机器人型号隔离。'}</p></div>`;
-  }
+  function viewSelect(){return viewOverview();}
   function confirmAssetApply(assetId) {
     const tpl=template(state.page),slot=tpl?.slots.find(s=>s.id===state.slot),asset=allAssets().find(a=>a.id===assetId);
     if(!slot)return toast('请先在画板选择要替换的区域');
@@ -1017,7 +1009,7 @@
     else html = viewPublish();
     if(state.view==='editor'){store.pagePreferences=store.pagePreferences||{};store.pagePreferences[preferenceKey()]={...(store.pagePreferences[preferenceKey()]||{}),slot:state.slot,zoom:state.zoom,navigator:state.navigator};}
     const readOnly = !can('edit') && !can('translate');
-    app.innerHTML = `<div class="shell ${state.view==='editor'?'studio-shell':''}">${rail()}<main>${header()}${readOnly ? '<div class="readonly-bar">当前角色「' + esc((ROLES.find(r => r.id === state.role) || {}).name || '') + '」：内容只读；发布操作按角色授权。</div>' : ''}${html}</main></div>`;
+    app.innerHTML = `<div class="shell ${state.view==='editor'?'studio-shell':['overview','select'].includes(state.view)?'entry-shell':''}">${rail()}<main>${header()}${readOnly ? '<div class="readonly-bar">当前角色「' + esc((ROLES.find(r => r.id === state.role) || {}).name || '') + '」：内容只读；发布操作按角色授权。</div>' : ''}${html}</main></div>`;
     requestAnimationFrame(() => { fitScreens(); checkOverflow(); const wrap=document.querySelector('.canvas-wrap');if(wrap&&state.pendingScroll){wrap.scrollLeft=state.pendingScroll.scrollLeft||0;wrap.scrollTop=state.pendingScroll.scrollTop||0;state.pendingScroll=null;} if(state.revealAsset){document.querySelector('.material-dock [data-asset="'+state.revealAsset+'"]')?.scrollIntoView({block:'nearest',inline:'center'});state.revealAsset=null;} });
   }
 
@@ -1068,6 +1060,8 @@
       restoreLibraryReplacement(pending.assetId,pending.context);return;
     }
     if(act==='reference-jump'){navigatePage(el.dataset.page,el.dataset.slot,true);return;}
+    if(act==='entry-end'){state.end=el.dataset.end;state.branch=D.branches.find(b=>b.line===(state.end==='mobile'?'mobile':'robot')).id;normalizeVersionContext();syncUrl();render();return;}
+    if(act==='entry-version'){state.branch=el.dataset.branch;normalizeVersionContext();state.page=pageDefs(state.end,state.model).find(p=>p.templateId)?.id||state.page;state.view='editor';state.dockCollapsed=false;restorePage();location.hash='editor';syncUrl();render();return;}
     if(act === 'select-model'){state.model=el.dataset.model;state.scene=null;state.audioId=null;state.slot=null;state.dockSelectedAsset=null;syncUrl();render();return;}
     if(act === 'open-audio'){state.end='gmind';state.scene=null;state.audioId=null;state.audioQ='';state.view='audio';location.hash='audio';syncUrl();render();return;}
     if(act === 'navigator'){state.navigator=el.dataset.tab;render();return;}
@@ -1126,7 +1120,7 @@
     if (act === 'preview') { preview(); return; }
     if (act === 'send-test') { sendTest(); return; }
     if (act === 'submit') { openPublishReview(); return; }
-    if (act === 'pick-asset') { pickAsset(); return; }
+    if (act === 'pick-asset') {state.rightCollapsed=false;render();const panel=document.querySelector('.right .material-dock');panel?.scrollIntoView({block:'start',behavior:'smooth'});panel?.querySelector('input')?.focus({preventScroll:true});return;}
     if (act === 'apply-asset') { confirmAssetApply(el.dataset.asset); return; }
     if (act === 'state') { if(can('edit')) applyState(el.dataset.state); return; }
     if (act === 'scene') { state.scene = el.dataset.scene; state.audioId = null; render(); return; }
