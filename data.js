@@ -21,9 +21,9 @@ window.APP_DATA = (() => {
   ];
 
   const branches = [
-    { id: 'release/2.8', name: 'release/2.8', client: '2.8.4', line:'robot', ends:['gmind','deploy'], note: '现网主力' },
-    { id: 'release/3.0', name: 'release/3.0', client: '3.0.2', line:'robot', ends:['gmind','deploy'], note: '新机型适配' },
-    { id:'mobile/pending', name:'掌上高仙 · 独立版本', client:null, line:'mobile', ends:['mobile'], note:'实际 App 版本号待确认，暂以独立草稿管理' }
+    { id: 'release/2.8', name: 'release/2.8', client: '2.8.4', build: '20261128', line:'robot', ends:['gmind','deploy'], released: '2026-11-28' },
+    { id: 'release/3.0', name: 'release/3.0', client: '3.0.2', build: '20261130', line:'robot', ends:['gmind','deploy'], released: '2026-11-30' },
+    { id:'mobile/pending', name:'掌上高仙 4.6', client:'4.6.2', build:'20261021', line:'mobile', ends:['mobile'], released:'2026-10-21' }
   ];
 
   const capabilities = [
