@@ -36,3 +36,12 @@ body{background:var(--surface);-webkit-font-smoothing:antialiased}button,input,s
 .entry-links button:hover{border-color:#b3bfdf;box-shadow:0 4px 14px #2537570a}
 .entry-links span{font-size:12px;color:#6b7890}
 .entry-links b{font-size:19px;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.2}
+
+/* 引用场景 */
+.scene-list{display:flex;flex-direction:column;gap:6px}
+.scene-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;height:auto;min-height:0;text-align:left;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:12px;box-shadow:none}
+.scene-row:hover{border-color:#b3bfdf;background:#fafbff}
+.scene-row span{color:#6b7890;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scene-row b{color:var(--ink);font-weight:560;white-space:nowrap}
+.scene-row.current{border-color:#9badee;background:#f1f4ff}
+.scene-row.current b{color:#3859d6}

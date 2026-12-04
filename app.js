@@ -509,14 +509,12 @@
       </section>`:'';
     const stateBlock=s.state?`<section class="inspector-section"><h3 class="section-title">状态</h3><div class="seg">${s.state.map(x=>`<button data-act="state" data-state="${x}" class="${(state.stateView?.[s.id]||'default')===x?'on':''}">${x==='sel'?'选中':'默认'}</button>`).join('')}</div></section>`:'';
     const draftBlock=hasDraft&&(can('edit')||can('translate'))?`<div class="inspector-draft"><span>有未发布修改</span><button class="link-button" data-act="restore-published" data-restore-button>恢复为已发布版本</button></div>`:'';
-    return `<div class="inspector-head"><div class="inspector-title"><h2>${esc(s.label)}</h2><span class="kind-chip">${kind}</span></div></div>
-      ${textBlock}
-      <details class="inspector-section inspector-details"><summary>素材信息与引用 · ${refs.length} 处</summary><p class="hint">当前替换仅影响 ${esc(tpl.name)} → ${esc(s.label)}，其他引用不会同步修改。</p><dl class="prop-rows">
-        ${s.kind!=='text'?`<div><dt>素材</dt><dd>${esc(a?.name||'未设置')}</dd></div><div><dt>来源</dt><dd>${a?.custom?'本机上传':'内置'}</dd></div>`:''}
-        <div><dt>适用型号</dt><dd>${esc(models)}</dd></div>
-        ${s.kind!=='text'?`<div><dt>引用</dt><dd>${refs.length} 处</dd></div>`:''}
-        <div><dt>资源键</dt><dd class="mono">${esc(s.id)}</dd></div>
-      </dl></details>
+    const headBlock = `<div class="inspector-head"><div class="inspector-title"><h2>${esc(s.label)}</h2><span class="kind-chip">${kind}</span></div></div>`;
+    const sceneList = refs.length ? refs : [{ page: tpl.name, pageId: tpl.id, slot: s.label, slotId: s.id }];
+    const scenesBlock = `<section class="inspector-section"><h3 class="section-title">引用场景</h3><div class="scene-list">${sceneList.map(r => `<button class="scene-row ${r.pageId===tpl.id && r.slotId===s.id ? 'current' : ''}" data-act="reference-jump" data-page="${r.pageId}" data-slot="${r.slotId}"><span>${esc(r.page)}</span><b>${esc(r.slot)}</b></button>`).join('')}</div></section>`;
+    return `${textBlock}
+      ${headBlock}
+      ${scenesBlock}
       ${stateBlock}
       ${draftBlock}`;
   }
