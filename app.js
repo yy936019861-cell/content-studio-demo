@@ -676,8 +676,48 @@
 
   /* ---------------- 视图：内容包总览 ---------------- */
   function viewOverview() {
-    const end=D.ends.find(e=>e.id===state.end)||D.ends[0],mobile=end.id==='mobile';
-    return `<div class="content unified-entry"><header class="home-head"><div><div class="entry-eyebrow">CONTENT WORKSPACE / 内容工作台</div><h1>让每一份内容，<br><span>在正确的终端呈现。</span></h1><p>选择应用${mobile?'':'与机型'}，然后进入需要维护的版本。</p></div><div class="entry-links"><button data-act="view" data-view="drafts"><span>草稿箱</span><b>${Object.keys(store.drafts||{}).filter(k=>store.drafts[k].status==='draft').length}</b></button><button data-act="view" data-view="publish"><span>发布中心</span><b>${store.releases.filter(r=>r.status==='review'||r.status==='approved'||r.status==='rolling').length}</b></button></div></header><section class="entry-filters"><h3><span class="step-index">01</span> 选择应用端</h3><div class="end-filter">${D.ends.map(e=>`<button data-act="entry-end" data-end="${e.id}" aria-pressed="${state.end===e.id}">${svg(e.id==='mobile'?'phone':'device')}<span><b>${esc(e.name)}</b><small>${e.id==='gmind'?'机器人本体屏':e.id==='deploy'?'机器人部署与维护':'移动端产品服务'}</small></span><i class="selection-check">${state.end===e.id?'✓':'→'}</i></button>`).join('')}</div>${mobile?'<p class="hint">掌上高仙使用独立 App 版本，无需选择机型。</p>':`<h3><span class="step-index">02</span> 选择机器人机型</h3><div class="model-filter">${D.models.map(m=>`<button data-act="select-model" data-model="${m}" aria-pressed="${state.model===m}" class="${state.model===m?'primary':''}">${m}</button>`).join('')}</div>`}</section><div class="selection-section-title"><h2>${esc(end.name)}${mobile?'':' · '+esc(state.model)}</h2><span>选择版本</span></div><div class="version-cards">${D.branches.filter(b=>b.line===(mobile?'mobile':'robot')).map(b=>`<button class="version-card" data-act="entry-version" data-branch="${b.id}"><span class="ver-kicker">v${esc(b.client)}${b.released?' · '+esc(b.released):''}</span><h2>${esc(b.name)}</h2><div class="version-card-foot"><span>UI · 素材${mobile?'':' · 音频'}</span><strong>进入工作区 →</strong></div></button>`).join('')}</div></div>`;
+    const mobile=state.end==='mobile',line=mobile?'mobile':'robot',query=(state.versionQuery||'').trim().toLowerCase(),status=state.versionStatus||'all';
+    const source=D.branches.filter(b=>b.line===line);
+    const versions=source.filter(b=>{
+      const stateName=b.client&&b.released?'released':'pending';
+      return (status==='all'||stateName===status)&&(!query||[b.name,b.client,b.build,b.note].some(x=>String(x||'').toLowerCase().includes(query)));
+    }).sort((a,b)=>String(b.released||b.build||'').localeCompare(String(a.released||a.build||'')));
+    const pageSize=8,totalPages=Math.max(1,Math.ceil(versions.length/pageSize));
+    state.versionPage=Math.max(1,Math.min(state.versionPage||1,totalPages));
+    const pageItems=versions.slice((state.versionPage-1)*pageSize,state.versionPage*pageSize);
+    const drafts=Object.values(store.drafts||{}).filter(d=>d.status==='draft').length;
+    const awaiting=store.releases.filter(r=>['review','approved','rolling'].includes(r.status)).length;
+    const currentLine=mobile?'掌上高仙 App':'机器人软件版本';
+    const statusOptions = [['all','全部'],['released','已发布'],['pending','待确认']];
+    return `<div class="content entry-page">
+      <header class="entry-head">
+        <div><h1>内容工作台</h1><p>选择应用端与机型，进入对应版本工作区。草稿按机型隔离，发布时再指定设备。</p></div>
+        <div class="entry-links">
+          <button data-act="view" data-view="drafts"><span>草稿箱</span><b>${drafts}</b></button>
+          <button data-act="view" data-view="publish"><span>发布中心</span><b>${awaiting}</b></button>
+        </div>
+      </header>
+      <div class="entry-body">
+        <aside class="entry-pick">
+          <section>
+            <h3><span class="step-index">01</span> 应用端</h3>
+            <div class="end-list">${D.ends.map(e => `<button class="end-row" data-act="entry-end" data-end="${e.id}" aria-pressed="${state.end===e.id}">${svg(e.id==='mobile'?'phone':'device')}<span><b>${esc(e.name)}</b><small>${e.id==='gmind'?'机器人本体屏':e.id==='deploy'?'机器人部署与维护':'移动端产品服务'}</small></span><i>${state.end===e.id?'✓':''}</i></button>`).join('')}</div>
+          </section>
+          ${mobile ? `<p class="hint">掌上高仙使用独立 App 版本，无需选择机型。</p>` : `<section><h3><span class="step-index">02</span> 机器人机型</h3><div class="model-grid">${D.models.map(m=>`<button data-act="select-model" data-model="${m}" aria-pressed="${state.model===m}" class="${state.model===m?'primary':''}">${m}</button>`).join('')}</div></section>`}
+        </aside>
+        <section class="entry-versions">
+          <div class="entry-versions-toolbar">
+            <div class="row"><h2>${esc(currentLine)}${mobile?'':' · '+esc(state.model)}</h2><span class="muted small">${versions.length} 个版本</span></div>
+            <div class="row">
+              <input class="search" data-act="version-search" aria-label="搜索版本" placeholder="搜索版本号" value="${esc(state.versionQuery||'')}">
+              <select data-version-status aria-label="版本状态">${statusOptions.map(([id,label])=>`<option value="${id}" ${status===id?'selected':''}>${label}</option>`).join('')}</select>
+            </div>
+          </div>
+          <div class="version-cards">${pageItems.map(b=>`<button class="version-card" data-act="entry-version" data-branch="${b.id}"><span class="ver-kicker">v${esc(b.client)}${b.released?' · '+esc(b.released):''}</span><h2>${esc(b.name)}</h2><div class="version-card-foot"><span>UI · 素材${mobile?'':' · 音频'}</span><strong>进入工作区 →</strong></div></button>`).join('') || '<p class="empty">没有匹配的版本</p>'}</div>
+          ${totalPages>1?`<div class="entry-pager"><button data-act="version-page" data-page="${state.versionPage-1}" ${state.versionPage<=1?'disabled':''}>上一页</button><span>${state.versionPage} / ${totalPages}</span><button data-act="version-page" data-page="${state.versionPage+1}" ${state.versionPage>=totalPages?'disabled':''}>下一页</button></div>`:''}
+        </section>
+      </div>
+    </div>`;
   }
   function viewSelect(){return viewOverview();}
   function confirmAssetApply(assetId) {
@@ -1101,9 +1141,10 @@
       restoreLibraryReplacement(pending.assetId,pending.context);return;
     }
     if(act==='reference-jump'){navigatePage(el.dataset.page,el.dataset.slot,true);return;}
-    if(act==='entry-end'){state.end=el.dataset.end;state.branch=D.branches.find(b=>b.line===(state.end==='mobile'?'mobile':'robot')).id;normalizeVersionContext();syncUrl();render();return;}
+    if(act==='entry-end'){state.end=el.dataset.end;state.branch=D.branches.find(b=>b.line===(state.end==='mobile'?'mobile':'robot')).id;state.versionPage=1;state.versionQuery='';state.versionStatus='all';normalizeVersionContext();syncUrl();render();return;}
+    if(act==='version-page'){state.versionPage=Math.max(1,Number(el.dataset.page)||1);render();return;}
     if(act==='entry-version'){state.branch=el.dataset.branch;normalizeVersionContext();state.page=pageDefs(state.end,state.model).find(p=>p.templateId)?.id||state.page;state.view='editor';state.dockCollapsed=false;restorePage();location.hash='editor';syncUrl();render();return;}
-    if(act === 'select-model'){state.model=el.dataset.model;state.scene=null;state.audioId=null;state.slot=null;state.dockSelectedAsset=null;syncUrl();render();return;}
+    if(act === 'select-model'){state.model=el.dataset.model;state.scene=null;state.audioId=null;state.slot=null;state.dockSelectedAsset=null;state.versionPage=1;syncUrl();render();return;}
     if(act === 'open-audio'){state.end='gmind';state.scene=null;state.audioId=null;state.audioQ='';state.view='audio';location.hash='audio';syncUrl();render();return;}
     if(act === 'navigator'){state.navigator=el.dataset.tab;render();return;}
     if(act === 'save-draft') { saveCheckpoint(); return; }
@@ -1238,6 +1279,7 @@
   app.addEventListener('change', e => {
     const t = e.target;
     if(t.matches('[data-asset-model]')){state.assetModelFilter=t.value;render();return;}
+    if(t.matches('[data-version-status]')){state.versionStatus=t.value;state.versionPage=1;render();return;}
     if(t.matches('[data-audio-scene]')) {state.scene=t.value;render();return;}
     if(t.dataset.act==='canvas-zoom'){state.zoom=t.value;rememberPage();render();return;}
     if (t.matches('[data-role]')) { state.role = t.value; save(); render(); return; }
@@ -1268,6 +1310,7 @@
 
   app.addEventListener('input', e => {
     const t = e.target;
+    if(t.dataset.act==='version-search'){state.versionQuery=t.value;state.versionPage=1;const pos=t.selectionStart;render();const input=document.querySelector('[data-act="version-search"]');input?.focus();input?.setSelectionRange(pos,pos);return;}
     if(t.dataset.act==='draft-remark'){const k=t.dataset.key;store.drafts=store.drafts||{};store.drafts[k]=store.drafts[k]||{};store.drafts[k].remark=t.value.slice(0,30);save();return;}
     if(t.dataset.submitName!==undefined){state.submitRemark=t.value;return;}
     if(t.dataset.act==='dock-search'){state.dockQuery=t.value;const pos=t.selectionStart;render();const input=document.querySelector('[data-act="dock-search"]');input.focus();input.setSelectionRange(pos,pos);return;}
