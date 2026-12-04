@@ -15,3 +15,13 @@ body{background:var(--surface);-webkit-font-smoothing:antialiased}button,input,s
 
 /* 替换素材置顶后限制高度，避免把下方属性区挤出视口 */
 .right .material-dock .dock-cards{max-height:300px;overflow-y:auto;padding-right:2px}
+
+/* 画板选中：设计工具式选框（四角控制点 + 尺寸标签） */
+.native-target.is-selected,.slot.is-selected{outline:1.5px solid #2f6bff!important;outline-offset:0!important;box-shadow:none!important}
+.sel-handles{position:absolute;inset:0;pointer-events:none;z-index:9;display:block}
+.sel-handles i{position:absolute;width:7px;height:7px;background:#fff;border:1.5px solid #2f6bff;border-radius:1px;display:block}
+.sel-handles i[data-p="nw"]{left:-4px;top:-4px}
+.sel-handles i[data-p="ne"]{right:-4px;top:-4px}
+.sel-handles i[data-p="sw"]{left:-4px;bottom:-4px}
+.sel-handles i[data-p="se"]{right:-4px;bottom:-4px}
+.sel-size{position:absolute;left:-1px;top:-22px;background:#2f6bff;color:#fff;font-size:10px;font-weight:500;line-height:1;padding:4px 6px;border-radius:4px;white-space:nowrap;pointer-events:none;z-index:9}

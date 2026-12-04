@@ -979,6 +979,20 @@
     });
   }
 
+  function decorateSelection() {
+    document.querySelectorAll('.sel-handles,.sel-size').forEach(n => n.remove());
+    const el = document.querySelector('.native-target.is-selected') || document.querySelector('.slot.is-selected');
+    if (!el) return;
+    const h = document.createElement('span');
+    h.className = 'sel-handles';
+    h.innerHTML = '<i data-p="nw"></i><i data-p="ne"></i><i data-p="sw"></i><i data-p="se"></i>';
+    el.appendChild(h);
+    const b = document.createElement('b');
+    b.className = 'sel-size';
+    b.textContent = el.offsetWidth + ' × ' + el.offsetHeight;
+    el.appendChild(b);
+  }
+
   function checkOverflow() {
     let n = 0, missing = 0;
     document.querySelectorAll('.slot-txt, .mode-tx, .entry-tx').forEach(el => {
@@ -1010,7 +1024,7 @@
     if(state.view==='editor'){store.pagePreferences=store.pagePreferences||{};store.pagePreferences[preferenceKey()]={...(store.pagePreferences[preferenceKey()]||{}),slot:state.slot,zoom:state.zoom,navigator:state.navigator};}
     const readOnly = !can('edit') && !can('translate');
     app.innerHTML = `<div class="shell ${state.view==='editor'?'studio-shell':['overview','select'].includes(state.view)?'entry-shell':''}">${rail()}<main>${header()}${readOnly ? '<div class="readonly-bar">当前角色「' + esc((ROLES.find(r => r.id === state.role) || {}).name || '') + '」：内容只读；发布操作按角色授权。</div>' : ''}${html}</main></div>`;
-    requestAnimationFrame(() => { fitScreens(); checkOverflow(); const wrap=document.querySelector('.canvas-wrap');if(wrap&&state.pendingScroll){wrap.scrollLeft=state.pendingScroll.scrollLeft||0;wrap.scrollTop=state.pendingScroll.scrollTop||0;state.pendingScroll=null;} if(state.revealAsset){document.querySelector('.material-dock [data-asset="'+state.revealAsset+'"]')?.scrollIntoView({block:'nearest',inline:'center'});state.revealAsset=null;} });
+    requestAnimationFrame(() => { fitScreens(); checkOverflow(); decorateSelection(); const wrap=document.querySelector('.canvas-wrap');if(wrap&&state.pendingScroll){wrap.scrollLeft=state.pendingScroll.scrollLeft||0;wrap.scrollTop=state.pendingScroll.scrollTop||0;state.pendingScroll=null;} if(state.revealAsset){document.querySelector('.material-dock [data-asset="'+state.revealAsset+'"]')?.scrollIntoView({block:'nearest',inline:'center'});state.revealAsset=null;} });
   }
 
   /* ---------------- 交互 ---------------- */
