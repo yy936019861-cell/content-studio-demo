@@ -1438,7 +1438,10 @@
       deviceState: {}
     };
     rel.draftFingerprint=draftFingerprint();store.releases.push(rel); save();
-    if (store.drafts && store.drafts[bkey()]) store.drafts[bkey()].status = 'submitted';
+    // 提交后工作副本归档到发布单，编辑器回到基线内容
+    const submittedKey = bkey();
+    store.edits[submittedKey] = {};
+    if (store.drafts) delete store.drafts[submittedKey];
     state.submitName = '';
     state.releaseId = rel.id; state.view = 'publish'; location.hash = 'publish'; render();
     toast('已提交审核 · ' + rel.id + '，填写设备 SN 后可下发');
