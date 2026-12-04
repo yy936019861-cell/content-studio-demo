@@ -188,3 +188,36 @@ body{background:var(--surface);-webkit-font-smoothing:antialiased}button,input,s
   .version-row span:nth-child(4){display:none}
   .version-row strong{grid-column:2;grid-row:2}
 }
+
+/* 三层级：应用端 → 机型 → 版本 */
+.hierarchy{display:grid;grid-template-columns:240px 196px minmax(0,1fr);border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden;min-height:420px}
+.hcol{padding:16px 14px;border-right:1px solid var(--line);min-width:0;display:flex;flex-direction:column;gap:10px}
+.hcol:last-child{border-right:0}
+.hcol>h3{font-size:11px;letter-spacing:.06em;color:#98a4b8;font-weight:600;margin:0;text-transform:uppercase}
+.hlist{display:flex;flex-direction:column;gap:4px}
+.hitem{display:flex;align-items:center;gap:9px;width:100%;height:auto;min-height:0;padding:8px 9px;border:0;border-radius:8px;background:transparent;text-align:left;box-shadow:none;color:#526078;font-size:13px}
+.hitem>svg{width:18px;height:18px;color:#7a879c;flex:none}
+.hitem span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.hitem b{font-weight:560;color:inherit;font-size:13px}
+.hitem small{font-size:10.5px;color:#8a97a9;font-weight:400}
+.hitem:hover{background:#f5f8fc}
+.hitem[aria-pressed="true"]{background:#eef2ff;color:#3859d6}
+.hitem[aria-pressed="true"] svg{color:#3859d6}
+.hcol-versions{gap:12px}
+.hcol-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.hcol-head h3{display:flex;align-items:center;gap:6px;margin:0}
+.hcount{font-size:10px;color:#8a97a9;background:#f1f5f9;border-radius:9px;padding:1px 6px;letter-spacing:0}
+.hcol-head .search{width:150px;height:30px}
+.hcol-head select{height:30px;font-size:12px}
+.hierarchy .version-table{border:0;border-radius:0}
+.hierarchy .version-table-head,.hierarchy .version-row{grid-template-columns:minmax(0,1fr) 92px 104px minmax(0,.9fr) 108px;padding:10px 8px;gap:10px}
+.hierarchy .entry-pager{margin-top:auto}
+.app-scope-note{font-size:11.5px;color:#6b7890;line-height:1.7;background:#f7f9fc;border:1px solid var(--line);border-radius:8px;padding:9px 10px;margin:0}
+@media(max-width:900px){
+  .hierarchy{grid-template-columns:1fr}
+  .hcol{border-right:0;border-bottom:1px solid var(--line)}
+  .hcol:last-child{border-bottom:0}
+}
+
+.hitem{justify-content:flex-start}
+.hierarchy{min-height:340px}
