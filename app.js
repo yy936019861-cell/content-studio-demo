@@ -703,7 +703,7 @@
             <h3><span class="step-index">01</span> 应用端</h3>
             <div class="end-list">${D.ends.map(e => `<button class="end-row" data-act="entry-end" data-end="${e.id}" aria-pressed="${state.end===e.id}">${svg(e.id==='mobile'?'phone':'device')}<span><b>${esc(e.name)}</b><small>${e.id==='gmind'?'机器人本体屏':e.id==='deploy'?'机器人部署与维护':'移动端产品服务'}</small></span><i>${state.end===e.id?'✓':''}</i></button>`).join('')}</div>
           </section>
-          ${mobile ? `<p class="hint">掌上高仙使用独立 App 版本，无需选择机型。</p>` : `<section><h3><span class="step-index">02</span> 机器人机型</h3><div class="model-grid">${D.models.map(m=>`<button data-act="select-model" data-model="${m}" aria-pressed="${state.model===m}" class="${state.model===m?'primary':''}">${m}</button>`).join('')}</div></section>`}
+          ${mobile ? `<p class="app-scope-note">掌上高仙按 App 客户端版本管理，不区分机器人型号。</p>` : `<section><h3><span class="step-index">02</span> 机器人机型</h3><div class="model-grid">${D.models.map(m=>`<button data-act="select-model" data-model="${m}" aria-pressed="${state.model===m}" class="${state.model===m?'primary':''}">${m}</button>`).join('')}</div></section>`}
         </aside>
         <section class="entry-versions">
           <div class="entry-versions-toolbar">
@@ -713,8 +713,17 @@
               <select data-version-status aria-label="版本状态">${statusOptions.map(([id,label])=>`<option value="${id}" ${status===id?'selected':''}>${label}</option>`).join('')}</select>
             </div>
           </div>
-          <div class="version-cards">${pageItems.map(b=>`<button class="version-card" data-act="entry-version" data-branch="${b.id}"><span class="ver-kicker">v${esc(b.client)}${b.released?' · '+esc(b.released):''}</span><h2>${esc(b.name)}</h2><div class="version-card-foot"><span>UI · 素材${mobile?'':' · 音频'}</span><strong>进入工作区 →</strong></div></button>`).join('') || '<p class="empty">没有匹配的版本</p>'}</div>
-          ${totalPages>1?`<div class="entry-pager"><button data-act="version-page" data-page="${state.versionPage-1}" ${state.versionPage<=1?'disabled':''}>上一页</button><span>${state.versionPage} / ${totalPages}</span><button data-act="version-page" data-page="${state.versionPage+1}" ${state.versionPage>=totalPages?'disabled':''}>下一页</button></div>`:''}
+          <div class="version-table">
+            <div class="version-table-head"><span>版本</span><span>客户端</span><span>发布日期</span><span>内容范围</span><span></span></div>
+            ${pageItems.map(b=>`<button class="version-row" data-act="entry-version" data-branch="${b.id}">
+              <b>${esc(b.name)}</b>
+              <span class="mono">v${esc(b.client)}</span>
+              <span>${esc(b.released||'待确认')}</span>
+              <span class="muted">UI · 素材${mobile?'':' · 音频'}</span>
+              <strong>进入工作区 →</strong>
+            </button>`).join('') || '<p class="empty">没有匹配的版本</p>'}
+          </div>
+          <div class="entry-pager"><button data-act="version-page" data-page="${state.versionPage-1}" ${state.versionPage<=1?'disabled':''}>上一页</button><span>第 ${state.versionPage} / ${totalPages} 页</span><button data-act="version-page" data-page="${state.versionPage+1}" ${state.versionPage>=totalPages?'disabled':''}>下一页</button></div>
         </section>
       </div>
     </div>`;
