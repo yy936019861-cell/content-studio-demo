@@ -69,6 +69,7 @@
     audio: {},     // modelId|soundId -> patch
     custom: [],    // 自定义上传素材
     assetOverrides: {}, // bundleKey -> assetId -> local replacement file metadata
+    drafts: {},
     settings: { defaultLocale:'zh-Hans', imageMaxMB:5, videoMaxMB:50, formats:{png:true,jpg:true,webp:true,mp4:true}, grayPercent:10, autoRollback:true, requireZeroMissing:false, notifyReview:true, notifyFailure:true },
     seed: true
   });
@@ -76,6 +77,7 @@
   try { store = Object.assign(emptyStore(), JSON.parse(localStorage.getItem(KEY) || '{}')); }
   catch (e) { store = emptyStore(); }
   if (!store.bundles) store = emptyStore();
+  store.drafts = store.drafts || {};
   store.settings = Object.assign({ defaultLocale:'zh-Hans', imageMaxMB:5, videoMaxMB:50, formats:{png:true,jpg:true,webp:true,mp4:true}, grayPercent:10, autoRollback:true, requireZeroMissing:false, notifyReview:true, notifyFailure:true }, store.settings || {});
   if (!store.custom) store.custom = [];
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); if(typeof state!=='undefined')state.storageFailed=false;return true; } catch (e) { state.storageFailed=true;toast('本地存储已满，演示数据未保存'); return false; } };
@@ -559,20 +561,25 @@
 
   /* ---------------- 视图：发布 ---------------- */
   function releaseLabel(s) {
-    return ({ review: '待审核', approved: '待发布', rolling: '灰度中', completed: '已完成', paused: '已暂停', rolledback: '已回滚' }[s] || s);
+    return ({ review: '待审核', approved: '待发布', rolling: '下发中', completed: '下发成功', failed: '下发失败', paused: '已暂停', rolledback: '已回滚' }[s] || s);
   }
   function viewPublish() {
-    const list = store.releases.filter(r=>(r.branch||'release/2.8')===state.branch && r.end===state.end && (r.model===contextModel()||(state.end==='mobile'&&D.models.includes(r.model)))).slice().reverse();
-    if (state.publishTab === 'audit') return `<div class="toolbar"><div class="row spread"><div class="row"><h1>发布中心</h1><div class="seg view-tabs"><button data-act="publish-tab" data-tab="releases">发布单</button><button data-act="publish-tab" data-tab="audit" class="on">审计</button></div></div></div></div>` + auditView();
+    const tab = state.publishTab || 'releases';
+    const base = store.releases.filter(r=>(r.branch||'release/2.8')===state.branch && r.end===state.end && (r.model===contextModel()||(state.end==='mobile'&&D.models.includes(r.model))));
+    const active = base.filter(r => ['review','approved','rolling','paused'].includes(r.status));
+    const records = base.filter(r => ['completed','failed','rolledback'].includes(r.status));
+    const list = (tab === 'records' ? records : active).slice().reverse();
+    const tabs = `<div class="seg view-tabs"><button data-act="publish-tab" data-tab="releases" class="${tab==='releases'?'on':''}">发布单</button><button data-act="publish-tab" data-tab="records" class="${tab==='records'?'on':''}">发布记录</button><button data-act="publish-tab" data-tab="audit" class="${tab==='audit'?'on':''}">审计</button></div>`;
+    if (tab === 'audit') return `<div class="toolbar"><div class="row spread"><div class="row"><h1>发布中心</h1>${tabs}</div></div></div>` + auditView();
     const rel = list.find(r => r.id === state.releaseId) || list[0];
     return `<div class="toolbar"><div class="row spread">
-        <div class="row"><h1>发布中心</h1><div class="seg view-tabs"><button data-act="publish-tab" data-tab="releases" class="${(state.publishTab||'releases')==='releases'?'on':''}">发布单</button><button data-act="publish-tab" data-tab="audit" class="${state.publishTab==='audit'?'on':''}">审计</button></div></div>
+        <div class="row"><h1>发布中心</h1>${tabs}</div>
         <div class="row"><button data-act="new-release" ${pendingChanges().length ? '' : 'disabled'}>${svg('plus')} 用当前改动建发布单</button></div></div>
       ${contextBar()}
     </div>
     <div class="release-layout">
       <aside class="release-list">
-        <h3>发布单</h3>
+        <h3>${tab === 'records' ? '发布记录' : '发布单'}</h3>
         ${list.length ? list.map(r => `<button class="release-item ${rel && r.id === rel.id ? 'active' : ''}" data-act="open-release" data-id="${r.id}">
           <b>${esc(r.id)}</b>
           <span class="tag ${r.status === 'completed' ? '' : r.status === 'rolledback' ? 'red' : 'amber'}">${releaseLabel(r.status)}</span>
@@ -672,7 +679,7 @@
   /* ---------------- 视图：内容包总览 ---------------- */
   function viewOverview() {
     const end=D.ends.find(e=>e.id===state.end)||D.ends[0],mobile=end.id==='mobile';
-    return `<div class="content unified-entry"><header class="home-head"><div><div class="entry-eyebrow">CONTENT WORKSPACE / 内容工作台</div><h1>让每一份内容，<br><span>在正确的终端呈现。</span></h1><p>选择应用${mobile?'':'与机型'}，然后进入需要维护的版本。</p></div><div class="entry-links"><button data-act="view" data-view="drafts"><span>草稿箱</span><b>${store.releases.filter(r=>r.status==='review').length + Object.keys(store.edits||{}).reduce((a,k)=>a+(Object.values(store.edits[k]||{}).some(p=>Object.keys(p).length)?1:0),0)}</b></button><button data-act="view" data-view="publish"><span>发布中心</span><b>${store.releases.filter(r=>r.status==='review'||r.status==='approved'||r.status==='rolling').length}</b></button></div></header><section class="entry-filters"><h3><span class="step-index">01</span> 选择应用端</h3><div class="end-filter">${D.ends.map(e=>`<button data-act="entry-end" data-end="${e.id}" aria-pressed="${state.end===e.id}">${svg(e.id==='mobile'?'phone':'device')}<span><b>${esc(e.name)}</b><small>${e.id==='gmind'?'机器人本体屏':e.id==='deploy'?'机器人部署与维护':'移动端产品服务'}</small></span><i class="selection-check">${state.end===e.id?'✓':'→'}</i></button>`).join('')}</div>${mobile?'<p class="hint">掌上高仙使用独立 App 版本，无需选择机型。</p>':`<h3><span class="step-index">02</span> 选择机器人机型</h3><div class="model-filter">${D.models.map(m=>`<button data-act="select-model" data-model="${m}" aria-pressed="${state.model===m}" class="${state.model===m?'primary':''}">${m}</button>`).join('')}</div>`}</section><div class="selection-section-title"><h2>${esc(end.name)}${mobile?'':' · '+esc(state.model)}</h2><span>选择版本</span></div><div class="version-cards">${D.branches.filter(b=>b.line===(mobile?'mobile':'robot')).map(b=>`<button class="version-card" data-act="entry-version" data-branch="${b.id}"><span class="ver-kicker">v${esc(b.client)}${b.released?' · '+esc(b.released):''}</span><h2>${esc(b.name)}</h2><div class="version-card-foot"><span>UI · 素材${mobile?'':' · 音频'}</span><strong>进入工作区 →</strong></div></button>`).join('')}</div></div>`;
+    return `<div class="content unified-entry"><header class="home-head"><div><div class="entry-eyebrow">CONTENT WORKSPACE / 内容工作台</div><h1>让每一份内容，<br><span>在正确的终端呈现。</span></h1><p>选择应用${mobile?'':'与机型'}，然后进入需要维护的版本。</p></div><div class="entry-links"><button data-act="view" data-view="drafts"><span>草稿箱</span><b>${Object.keys(store.drafts||{}).filter(k=>store.drafts[k].status==='draft').length}</b></button><button data-act="view" data-view="publish"><span>发布中心</span><b>${store.releases.filter(r=>r.status==='review'||r.status==='approved'||r.status==='rolling').length}</b></button></div></header><section class="entry-filters"><h3><span class="step-index">01</span> 选择应用端</h3><div class="end-filter">${D.ends.map(e=>`<button data-act="entry-end" data-end="${e.id}" aria-pressed="${state.end===e.id}">${svg(e.id==='mobile'?'phone':'device')}<span><b>${esc(e.name)}</b><small>${e.id==='gmind'?'机器人本体屏':e.id==='deploy'?'机器人部署与维护':'移动端产品服务'}</small></span><i class="selection-check">${state.end===e.id?'✓':'→'}</i></button>`).join('')}</div>${mobile?'<p class="hint">掌上高仙使用独立 App 版本，无需选择机型。</p>':`<h3><span class="step-index">02</span> 选择机器人机型</h3><div class="model-filter">${D.models.map(m=>`<button data-act="select-model" data-model="${m}" aria-pressed="${state.model===m}" class="${state.model===m?'primary':''}">${m}</button>`).join('')}</div>`}</section><div class="selection-section-title"><h2>${esc(end.name)}${mobile?'':' · '+esc(state.model)}</h2><span>选择版本</span></div><div class="version-cards">${D.branches.filter(b=>b.line===(mobile?'mobile':'robot')).map(b=>`<button class="version-card" data-act="entry-version" data-branch="${b.id}"><span class="ver-kicker">v${esc(b.client)}${b.released?' · '+esc(b.released):''}</span><h2>${esc(b.name)}</h2><div class="version-card-foot"><span>UI · 素材${mobile?'':' · 音频'}</span><strong>进入工作区 →</strong></div></button>`).join('')}</div></div>`;
   }
   function viewSelect(){return viewOverview();}
   function confirmAssetApply(assetId) {
@@ -930,37 +937,23 @@
   }
 
   function viewDrafts() {
-    const pending = store.releases.filter(r => r.status === 'review' || r.status === 'approved');
-    const editing = [];
-    Object.keys(store.edits || {}).forEach(k => {
+    const drafts = Object.keys(store.drafts || {}).filter(k => store.drafts[k].status === 'draft').map(k => {
+      const meta = store.drafts[k];
       const pages = store.edits[k] || {};
       const n = Object.keys(pages).reduce((a, p) => a + Object.keys(pages[p] || {}).length, 0);
-      if (!n) return;
-      const [branch, end, model] = k.split('|');
-      editing.push({ key: k, branch, end, model, n, base: (store.bundles[k] || {}).version || 1 });
-    });
-    const pendingRows = pending.map(r => `<tr>
-      <td><b>${esc(r.title || r.id)}</b><div class="small muted">${esc(r.id)} · ${esc(r.note || '')}</div></td>
-      <td>${esc(r.branch || '')} · ${esc(r.end || '')} / ${esc(r.model || '')}</td>
-      <td>${(r.changes || []).length} 处<div class="small muted">基于 v${r.baseVersion || '—'}</div></td>
-      <td class="small muted">${esc(r.at || '')}</td>
-      <td><span class="state ${r.status === 'approved' ? 's-ready' : ''}">${r.status === 'approved' ? '已审核' : '待审核'}</span></td>
-      <td><button class="quiet small" data-act="open-release" data-release="${esc(r.id)}">去发布中心</button></td>
+      return { key: k, meta, n };
+    }).filter(d => d.n > 0).sort((a, b) => String(b.meta.updatedAt).localeCompare(String(a.meta.updatedAt)));
+    const rows = drafts.map(d => `<tr>
+      <td><b>${esc(d.meta.name || '未命名草稿')}</b><div class="small muted">${esc(d.meta.branch)} · ${esc(d.meta.end)} / ${esc(d.meta.model)}</div></td>
+      <td>基于 v${d.meta.baseVersion} · ${d.n} 处改动</td>
+      <td class="small muted">${esc(new Date(d.meta.updatedAt || Date.now()).toLocaleString('zh-CN', { hour12: false }).slice(0, 16))}</td>
+      <td><button class="quiet small" data-act="draft-diff" data-key="${esc(d.key)}">查看改动</button><button class="quiet small" data-act="resume-draft" data-key="${esc(d.key)}">继续编辑</button></td>
     </tr>`).join('');
-    const editingRows = editing.map(e => `<tr>
-      <td><b>${esc(e.branch)}</b><div class="small muted">${esc(e.end)} / ${esc(e.model)} · 基于 v${e.base}</div></td>
-      <td>${e.n} 处未提交</td>
-      <td><button class="quiet small" data-act="draft-diff" data-key="${esc(e.key)}">查看改动</button><button class="quiet small" data-act="resume-draft" data-key="${esc(e.key)}">继续编辑</button></td>
-    </tr>`).join('');
-    return `<div class="toolbar"><div class="row spread"><div class="page-head"><h1>草稿箱</h1><span class="muted small">未发布的修改都在这里</span></div><div class="row"><button class="quiet small" data-act="view" data-view="overview">返回首页</button></div></div></div>
-    <div class="content">
-      <section class="settings-block"><h3>编辑中</h3>
-        <div class="table-wrap"><table><thead><tr><th>版本线 / 范围</th><th>改动</th><th></th></tr></thead><tbody>${editingRows || '<tr><td colspan="3" class="empty">没有未提交的修改</td></tr>'}</tbody></table></div>
-      </section>
-      <section class="settings-block"><h3>已提交待发布</h3>
-        <div class="table-wrap"><table><thead><tr><th>草稿</th><th>范围</th><th>改动</th><th>提交时间</th><th>状态</th><th></th></tr></thead><tbody>${pendingRows || '<tr><td colspan="6" class="empty">没有待发布的草稿</td></tr>'}</tbody></table></div>
-      </section>
-    </div>`;
+    return `<div class="toolbar"><div class="row spread"><div class="page-head"><h1>草稿箱</h1><span class="muted small">从机型进入编辑后自动保存到这里</span></div><div class="row"><button class="quiet small" data-act="view" data-view="overview">返回首页</button></div></div></div>
+    <div class="content"><section class="settings-block"><h3>草稿</h3>
+      <div class="table-wrap"><table><thead><tr><th>名称</th><th>内容</th><th>更新于</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="4" class="empty">还没有草稿。从机型进入工作区，改动会自动保存为草稿。</td></tr>'}</tbody></table></div>
+    </section></div>`;
   }
 
   function specView() {
@@ -1437,7 +1430,7 @@
     const b = bundle();
     const rel = {
       id: 'REL-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + String(store.releases.length + 1).padStart(2, '0'),
-      branch:state.branch, versionLine:currentBranch().line, baseVersion:(bundle().version||1), title:(state.submitName||'').trim(), languageChanges:translationManifest(), snapshot:clone(store.edits[bkey()]||{}), beforeContent:clone(store.content[bkey()]||{}), beforeAssetOverrides:clone(store.publishedAssetOverrides?.[bkey()]||{}), assetOverridesSnapshot:clone(store.assetOverrides?.[bkey()]||{}), audioSnapshot:clone(Object.fromEntries(Object.entries(store.audio).filter(([k,v])=>k.startsWith(bkey()+'|')&&v.dirty))), type: '内容发布', end: state.end, model: contextModel(), from: b.version, to: b.version + 1,
+      branch:state.branch, versionLine:currentBranch().line, baseVersion:(bundle().version||1), title:(state.submitName||store.drafts?.[bkey()]?.name||'').trim(), languageChanges:translationManifest(), snapshot:clone(store.edits[bkey()]||{}), beforeContent:clone(store.content[bkey()]||{}), beforeAssetOverrides:clone(store.publishedAssetOverrides?.[bkey()]||{}), assetOverridesSnapshot:clone(store.assetOverrides?.[bkey()]||{}), audioSnapshot:clone(Object.fromEntries(Object.entries(store.audio).filter(([k,v])=>k.startsWith(bkey()+'|')&&v.dirty))), type: '内容发布', end: state.end, model: contextModel(), from: b.version, to: b.version + 1,
       status: 'review', by: 'lin', at: new Date().toLocaleString('zh-CN', { hour12: false }).slice(0, 16),
       note: `本次修改 ${new Set(changes.map(c => c.pageId)).size} 个页面、${changes.length} 处内容`,
       changes: changes.map(c => ({ pageId: c.pageId, page: c.pageName, slot: c.slotLabel, kind: c.kind, before:c.before, after: c.after })),
@@ -1445,6 +1438,7 @@
       deviceState: {}
     };
     rel.draftFingerprint=draftFingerprint();store.releases.push(rel); save();
+    if (store.drafts && store.drafts[bkey()]) store.drafts[bkey()].status = 'submitted';
     state.submitName = '';
     state.releaseId = rel.id; state.view = 'publish'; location.hash = 'publish'; render();
     toast('已提交审核 · ' + rel.id + '，填写设备 SN 后可下发');
@@ -1715,7 +1709,7 @@
     openModal(`<h2>发布前检查</h2><p>${esc(branchName())} / ${esc(state.end)} / ${esc(contextLabel())}</p><div class="translation-steps"><span>翻译校对</span><span>提交审核</span><span>设备下发</span></div><p>${changes.length} 处内容改动 · ${issues.length} 项翻译待处理 · ${audioProblems.length} 项音频待处理</p>
       ${issues.length?`<div class="publish-issues">${issues.map(x=>`<button data-act="translate-slot" data-page="${x.pageId}" data-slot="${x.slotId}" data-locale="${x.locale}"><span>${esc(x.label)} · ${esc(localeName(x.locale))}</span><b>${esc(x.reason)} →</b></button>`).join('')}</div>`:'<p class="translation-ok">✓ 本次同步任务已完成语言校对</p>'}
       ${audioProblems.length?`<div class="publish-issues">${audioProblems.map(x=>`<p>${esc(x.id)} · ${esc(localeName(x.locale))}：${esc(x.reason)}</p>`).join('')}</div>`:''}
-      <p class="hint">审核通过后，各语言文案随同一内容版本下发。设备按当前应用语言读取，切换语言无需重新下载。音频文案修改仍需上传对应语言音频。</p><div class="prop"><label for="submit-name">草稿名称</label><input id="submit-name" data-submit-name placeholder="例如：S 机型 12 月告警文案" value="${esc(state.submitName || '')}"></div><div class="locked-note">当前为本机演示，审核与下发不连接真实机器人。</div><div class="modal-actions"><button data-act="close">继续编辑</button><button class="primary" data-act="translation-submit" ${!issues.length&&!audioProblems.length&&changes.length&&can('submit')?'':'disabled'}>提交审核</button></div>`, 'translation-dialog');
+      <p class="hint">审核通过后，各语言文案随同一内容版本下发。设备按当前应用语言读取，切换语言无需重新下载。音频文案修改仍需上传对应语言音频。</p><div class="prop"><label for="submit-name">草稿名称</label><input id="submit-name" data-submit-name placeholder="例如：S 机型 12 月告警文案" value="${esc(state.submitName || store.drafts?.[bkey()]?.name || '')}"></div><div class="locked-note">当前为本机演示，审核与下发不连接真实机器人。</div><div class="modal-actions"><button data-act="close">继续编辑</button><button class="primary" data-act="translation-submit" ${!issues.length&&!audioProblems.length&&changes.length&&can('submit')?'':'disabled'}>提交审核</button></div>`, 'translation-dialog');
   }
   document.addEventListener('input',e=>{
     const locale=e.target.dataset.translationInput;
@@ -1774,7 +1768,18 @@
     const key=pageId+'|'+slotId+'|'+group;
     if(group&&last?.key===key&&Date.now()-last.at<1000&&!h.redo.length){last.after=clone(patch);last.at=Date.now();}
     else h.undo.push({pageId,slotId,before:clone(before),after:clone(patch),key,at:Date.now(),permission});
-    if(h.undo.length>40)h.undo.shift();h.redo=[];writePatch(pageId,slotId,patch);state.comparePublished=false;save();
+    if(h.undo.length>40)h.undo.shift();h.redo=[];writePatch(pageId,slotId,patch);
+    touchDraft();
+    state.comparePublished=false;save();
+  }
+  function touchDraft() {
+    const b = bkey(); store.drafts = store.drafts || {};
+    const meta = store.drafts[b];
+    if (!meta || meta.status !== 'draft') {
+      store.drafts[b] = { branch: state.branch, end: state.end, model: contextModel(), name: '', baseVersion: (bundle().version || 1), updatedAt: new Date().toISOString(), status: 'draft' };
+    } else {
+      meta.updatedAt = new Date().toISOString();
+    }
   }
   function historyAllowed(entry){return !!entry&&(can('edit')||(entry.permission==='translate'&&can('translate')));}
   function undoEdit(redo=false) {
