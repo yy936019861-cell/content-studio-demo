@@ -302,7 +302,7 @@
     return `<nav class="rail" aria-label="工作区导航"><button data-act="view" data-view="overview" title="返回应用与版本选择">${svg('back')}<span>返回</span></button>${items.map(([id,name,icon])=>`<button data-act="view" data-view="${id}" class="${state.view===id?'active':''}" ${id==='audio'&&state.end==='mobile'?'disabled title="此 App 原型未配置音频"':''}>${svg(icon)}<span>${name}</span></button>`).join('')}<div class="avatar">lin</div></nav>`;
   }
 
-  function contextBar() {
+  function contextBar(opts) {
     const ends = availableEnds().map(e => `<option value="${e.id}" ${state.end === e.id ? 'selected' : ''}>${e.name}</option>`).join('');
     const models = D.models.map(m => `<option ${state.model === m ? 'selected' : ''}>${m}</option>`).join('');
     const locales = D.locales.map(l => `<option value="${l.id}" ${state.locale === l.id ? 'selected' : ''}>${l.name}</option>`).join('');
@@ -311,7 +311,7 @@
       <span class="selector-label">软件分支</span><select aria-label="软件分支" data-sel="branch">${branches}</select>
       <span class="selector-label">端</span><select aria-label="端" data-sel="end">${ends}</select>
       ${state.end==='mobile'?'':`<span class="selector-label">机型</span><select data-sel="model">${models}</select>`}
-      <span class="selector-label">语言</span><select data-sel="locale">${locales}</select>
+      ${(opts&&opts.locale===false)?'':`<span class="selector-label">语言</span><select data-sel="locale">${locales}</select>`}
       
       <span class="tag gray small">独立草稿 · 自动保存到本机</span>
     </div>`;
@@ -745,7 +745,7 @@
     const tab = state.assetTab || 'library';
     const list=allAssets().filter(a=>(state.end==='mobile'?appAssetMatchesModel(a,state.assetModelFilter):(!a.model||a.model===state.model))&&(state.libraryType==='all'||!state.libraryType||a.kind===state.libraryType)&&(!state.q||assetLabel(a).toLowerCase().includes(state.q.toLowerCase())));
     const tabs = `<div class="seg view-tabs"><button data-act="asset-tab" data-tab="library" class="${tab==='library'?'on':''}">素材</button><button data-act="asset-tab" data-tab="spec" class="${tab==='spec'?'on':''}">规范</button></div>`;
-    const head = `<div class="toolbar"><div class="row spread"><div class="row"><h1>素材库</h1>${tabs}</div><div class="row">${tab==='library'?'<button data-act="view" data-view="editor">返回页面</button><button class="primary" data-act="library-upload">上传素材</button>':''}</div></div>${tab==='library'?contextBar():''}</div>`;
+    const head = `<div class="toolbar"><div class="row spread"><div class="row"><h1>素材库</h1>${tabs}</div><div class="row">${tab==='library'?'<button data-act="view" data-view="editor">返回页面</button><button class="primary" data-act="library-upload">上传素材</button>':''}</div></div>${tab==='library'?contextBar({locale:false}):''}</div>`;
     if (tab==='spec') return head + specView();
     return head + `<div class="content"><div class="row asset-library-filters"><input class="search" data-act="q" aria-label="搜索素材" placeholder="搜索素材名称" value="${esc(state.q)}">${state.end==='mobile'?`<label class="asset-model-scope">适用型号<select data-asset-model aria-label="按机器人型号筛选素材"><option value="all">全部型号</option>${D.mobileModels.map(m=>`<option value="${esc(m)}" ${state.assetModelFilter===m?'selected':''}>${esc(m)}</option>`).join('')}</select></label>`:''}${['all','image','icon','video','audio'].map(k=>`<button data-act="library-filter" data-kind="${k}" class="${(state.libraryType||'all')===k?'primary':''}">${({all:'全部',image:'图片',icon:'图标',video:'视频',audio:'音频'})[k]}</button>`).join('')}</div><div class="library-grid">${list.map(assetLibraryCard).join('')||'<div class="empty">暂无匹配素材，可以先上传。</div>'}</div></div>`;
   }
