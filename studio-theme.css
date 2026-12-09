@@ -465,3 +465,18 @@ body{background:var(--surface);-webkit-font-smoothing:antialiased}button,input,s
 .global-lexicon-editor-row i{font-style:normal;font-size:10px;text-align:right;white-space:nowrap}
 .global-lexicon-editor-row i.complete{color:#15803d}
 .global-lexicon-editor-row i.missing{color:#b45309}
+
+/* 全局素材库：卡片网格 */
+.global-asset-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px;padding:4px 0}
+.global-asset-card{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:10px;min-width:0}
+.global-asset-card:hover{border-color:#b3bfdf;box-shadow:0 4px 14px #2537570a}
+.global-asset-card.deprecated{opacity:.62}
+.global-asset-thumb{height:104px;border-radius:8px;background:#f7f9fc;display:grid;place-items:center;overflow:hidden}
+.global-asset-thumb img,.global-asset-thumb video{max-width:78%;max-height:78%;object-fit:contain}
+.global-asset-thumb svg{width:38px;height:38px;color:#5b6d88}
+.global-asset-card b{font-size:13px;color:var(--ink);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.global-asset-card small{font-size:10.5px;color:#8a97a9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.global-asset-tags{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px}
+.global-asset-tags i{font-style:normal;font-size:10px;color:#5f6f8c;background:#f1f5f9;border-radius:4px;padding:1px 6px}
+.global-asset-card-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:auto;padding-top:6px;border-top:1px solid var(--line-soft)}
+.global-asset-card-foot .global-reference-button{font-size:11px;padding:2px 4px}
