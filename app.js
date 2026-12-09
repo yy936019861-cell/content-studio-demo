@@ -538,7 +538,7 @@
     return `<header class="studio-header">
       <button class="studio-brand quiet" data-act="${pkg?'package-list':'view'}" ${pkg?'':'data-view="overview"'} title="${pkg?'返回内容包列表':'返回工作台'}"><span class="brand-symbol">◆</span>Content Studio</button>
       <div class="studio-path">${pkg?`<button class="quiet" data-act="package-list">${esc(pkg.name)}</button><span>/</span>`:`<button class="quiet" data-act="view" data-view="select">${mobile?'独立 App':esc(branchName())}</button><span>/</span>`}${mobile?'':`<span>${esc(D.ends.find(e=>e.id===state.end).name)}</span><span>/</span>`}<b>${esc(page?.name || '页面')}</b></div>
-      <div class="studio-header-actions">${pkg?`<span class="tag gray">${esc(packageModelName(pkg))}</span>`:mobile?'<span class="tag gray app-model-scope">多机型 App</span>':`<select aria-label="机型" data-sel="model">${D.models.map(m=>`<option ${m===state.model?'selected':''}>${m}</option>`).join('')}</select>`}
+      <div class="studio-header-actions">${pkg?`<select aria-label="全局车型" data-pkg-model>${D.models.map(m=>`<option value="${m}" ${m===pkg.model?'selected':''}>${esc(m)}</option>`).join('')}</select>`:mobile?'<span class="tag gray app-model-scope">多机型 App</span>':`<select aria-label="机型" data-sel="model">${D.models.map(m=>`<option ${m===state.model?'selected':''}>${m}</option>`).join('')}</select>`}
       <select aria-label="编辑语言" data-sel="locale">${supportedLocales().map(l=>`<option value="${l.id}" ${l.id===state.locale?'selected':''}>${l.name}</option>`).join('')}</select>
       ${pkg?packageGlobalActions(pkg):`<button data-act="preview">预览</button><button data-act="save-draft">保存</button><button class="primary" data-act="submit" ${pendingChanges().length&&can('submit')?'':'disabled'} title="${can('submit')?'':'当前角色不能提交审核'}">提交审核${pendingChanges().length?' · '+pendingChanges().length:''}</button>`}</div>
     </header>`;
@@ -862,7 +862,7 @@
       <div class="package-form-grid"><label class="package-form-wide">内容包名称 <span class="required-mark">必填</span><input data-package-name maxlength="50" placeholder="例如：S 机型 · 年末活动内容"></label>
       <label class="package-form-wide">用途 <span class="required-mark">必填</span><input data-package-purpose maxlength="100" placeholder="说明本次内容包的使用目的"></label>
       <label>应用端<select data-package-end>${D.ends.map(e=>`<option value="${e.id}" ${e.id==='gmind'?'selected':''}>${esc(e.name)}</option>`).join('')}</select></label>
-      <label data-package-model-field>适用机型<select data-package-model>${D.models.map(m=>`<option value="${m}" ${m==='S'?'selected':''}>${esc(m)}</option>`).join('')}</select></label>
+
       <label class="package-form-wide">机端版本号<select data-package-client-version>${packageSoftwareOptionsHTML('gmind',defaultSoftwareVersion)}</select><small>使用实际机端分支名；临时/功能分支下发前会再次提示。内容包自身版本另行递增。</small></label><input type="hidden" data-package-branch value="${esc(sourceBranch?.id||'release/2.8')}">
       <fieldset class="package-form-wide package-language-field"><legend>包含语种</legend><div>${D.locales.map(l=>`<label><input type="checkbox" data-package-locale value="${l.id}" ${defaultLocales.includes(l.id)?'checked':''}><span>${esc(l.name)}</span></label>`).join('')}</div></fieldset></div>
       <div class="package-source-note">${svg('layers')}<span><b>内容来源：所选范围当前生效内容</b><small>将复制 UI、素材引用、音频和已配套语种，作为内容包 v1；不复制未提交的主线草稿。当前内容基线：${esc(sourceBranch?.name||'默认基线')}。</small></span></div>
@@ -874,7 +874,7 @@
     const name=modal.querySelector('[data-package-name]')?.value.trim()||'';
     const purpose=modal.querySelector('[data-package-purpose]')?.value.trim()||'';
     const end=modal.querySelector('[data-package-end]')?.value||'gmind';
-    const model=end==='mobile'?'all':modal.querySelector('[data-package-model]')?.value||'S';
+    const model=end==='mobile'?'all':(state.model||'S');
     const sourceBranchId=modal.querySelector('[data-package-branch]')?.value;
     const sourceBranch=D.branches.find(b=>b.id===sourceBranchId&&b.ends.includes(end));
     const softwareVersionId=modal.querySelector('[data-package-client-version]')?.value||'';
@@ -1931,6 +1931,14 @@
       const count=scope==='sn'?parseSnList(modal.querySelector('[data-deploy-sn]')?.value).length:packageDeployTargets(pkg,scope).length;
       const label=modal.querySelector('[data-deploy-target-count]');if(label)label.textContent=count;
       const confirm=modal.querySelector('[data-act="confirm-package-deploy"]');if(confirm)confirm.disabled=!count;
+      return;
+    }
+    if(e.target.matches('[data-pkg-model]')){
+      const pkg=activePackage(); if(!pkg) return;
+      const model=e.target.value;
+      pkg.model=model; pkg.scopeKey=null; state.model=model; state.slot=null;
+      ensurePackageScope(pkg); restorePage(); save(); render();
+      toast('已切换到机型 '+model+'，内容按机型独立保存');
       return;
     }
     if(!e.target.matches('[data-package-end],[data-package-model]'))return;
