@@ -480,3 +480,5 @@ body{background:var(--surface);-webkit-font-smoothing:antialiased}button,input,s
 .global-asset-tags i{font-style:normal;font-size:10px;color:#5f6f8c;background:#f1f5f9;border-radius:4px;padding:1px 6px}
 .global-asset-card-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:auto;padding-top:6px;border-top:1px solid var(--line-soft)}
 .global-asset-card-foot .global-reference-button{font-size:11px;padding:2px 4px}
+
+.global-asset-tags i.machine-version-tag{background:#eef3ff;color:#3859d6;font-family:ui-monospace,Menlo,monospace;font-size:10px}

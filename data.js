@@ -67,6 +67,15 @@ window.APP_DATA = (() => {
     { id: 'vid_maint', name: '维护引导视频', kind: 'video', poster: 'robot', duration: '0:42' },
     { id: 'vid_learn', name: '学习引导视频', kind: 'video', poster: 'map', duration: '1:18' }
   ];
+  /* 素材的机端版本归属（演示数据）：未列出的默认 master */
+  const ASSET_MACHINE_VERSIONS = {
+    ic_task:['master'], ic_schedule:['master'], ic_manual:['master'], ic_home:['master'],
+    ic_alarm:['master'], ic_wrench:['master'], ic_quick:['master'], ic_setting:['master'],
+    ic_map:['feature-s-2-0-qt'], ic_sweep:['feature-s-2-0-qt'], ic_vacuum:['develop-a6-7-official'],
+    ic_scrub:['develop-a6-7-official'], ic_dust:['tmp-m4m6-charging-can'], ic_site:['tmp-m4m6-charging-can']
+  };
+  assets.forEach(a=>{ a.clientVersions = ASSET_MACHINE_VERSIONS[a.id] || ['master']; });
+
 
   // Cropped workbook imagery used only as illustrative content inside coded prototypes.
   const nativeDemoAssets = [
