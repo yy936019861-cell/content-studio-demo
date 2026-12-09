@@ -69,6 +69,18 @@
     audio: {},     // modelId|soundId -> patch
     custom: [],    // 自定义上传素材
     assetOverrides: {}, // bundleKey -> assetId -> local replacement file metadata
+    packages: [],
+    packageAudit: [],
+    globalCatalogMeta: {},
+    globalLexiconOverrides: {},
+    globalAudioOverrides: {},
+    globalCatalogAudit: [],
+    packageLexiconSnapshots: {},
+    packageLexiconBase: {},
+    packageLexiconDirty: {},
+    packageAudioSnapshots: {},
+    packageAudioBase: {},
+    packageAudioDirty: {},
     drafts: {},
     settings: { defaultLocale:'zh-Hans', imageMaxMB:5, videoMaxMB:50, formats:{png:true,jpg:true,webp:true,mp4:true}, grayPercent:10, autoRollback:true, requireZeroMissing:false, notifyReview:true, notifyFailure:true },
     seed: true
@@ -85,8 +97,27 @@
     const list = (store.checkpoints || []).filter(c => c.branch === state.branch && c.end === state.end && c.model === contextModel());
     return list[list.length - 1];
   };
+  function savePackageVersion(pkg,changes,fingerprint) {
+    const key=bkey(),b=bundle();
+    let release=store.releases.filter(r=>r.packageId===pkg.id&&['review','approved'].includes(r.status)).slice(-1)[0];
+    const snapshot=clone(store.edits[key]||{}),audioSnapshot=clone(Object.fromEntries(Object.entries(store.audio||{}).filter(([k,v])=>k.startsWith(key+'|')&&v.dirty)));
+    const assetSnapshot=clone(store.assetOverrides?.[key]||{});
+    if(!release){
+      release={id:'PKG-REL-'+new Date().toISOString().slice(0,10).replace(/-/g,'')+'-'+String(store.releases.length+1).padStart(3,'0'),packageId:pkg.id,scopeKey:key,branch:pkg.branch,versionLine:D.branches.find(x=>x.id===pkg.branch)?.line||'robot',baseVersion:b.version,title:pkg.name,type:'内容包版本',end:pkg.end,model:pkg.end==='mobile'?'all':pkg.model,from:b.version,to:b.version+1,status:'approved',by:'当前用户',at:new Date().toLocaleString('zh-CN',{hour12:false}).slice(0,16),targets:pkg.end==='mobile'?[]:store.devices.filter(d=>d.model===pkg.model).map(d=>d.sn),deviceState:{},reviewHistory:[]};
+      store.releases.push(release);
+    }
+    release.scopeKey=key;release.snapshot=snapshot;release.beforeContent=clone(store.content[key]||{});release.assetOverridesSnapshot=assetSnapshot;release.beforeAssetOverrides=clone(store.publishedAssetOverrides?.[key]||{});release.audioSnapshot=audioSnapshot;
+    release.packageLexiconSnapshot=clone(store.packageLexiconSnapshots?.[key]||{});release.beforePackageLexiconSnapshot=clone(store.packageLexiconBase?.[key]||{});release.packageAudioSnapshot=clone(store.packageAudioSnapshots?.[key]||{});release.beforePackageAudioSnapshot=clone(store.packageAudioBase?.[key]||{});
+    release.changes=changes.map(c=>({pageId:c.pageId,page:c.pageName,slot:c.slotLabel,kind:c.kind,before:c.before,after:c.after}));
+    release.savedAt=new Date().toISOString();release.status='approved';release.targets=pkg.end==='mobile'?[]:(release.targets?.length?release.targets:store.devices.filter(d=>d.model===pkg.model).map(d=>d.sn));release.deviceState={};release.draftFingerprint=fingerprint;
+    pkg.savedFingerprint=fingerprint;pkg.pendingReleaseId=release.id;pkg.status='pending';pkg.updatedAt=release.savedAt;pkg.updatedBy='当前用户';
+    store.packageAudit.unshift({packageId:pkg.id,actor:'当前用户',at:release.savedAt,action:'保存内容包',detail:`内容包 v${release.to} 已保存，可下发`,result:'待下发'});
+  }
   function saveCheckpoint() {
     const changes = pendingChanges();
+    const pkg=activePackage();
+    if(pkg&&!changes.length)return toast('当前内容包没有未保存的改动');
+    if(pkg&&packageRelease(pkg,'rolling'))return toast('当前内容包正在下发，完成后再保存新改动');
     store.checkpoints = store.checkpoints || [];
     store.checkpoints.push({
       at: new Date().toLocaleTimeString('zh-CN', { hour12: false }).slice(0, 5),
@@ -94,23 +125,130 @@
       pages: Array.from(new Set(changes.map(c => c.pageId))).length
     });
     if (store.checkpoints.length > 60) store.checkpoints.shift();
-    store.savedDrafts=store.savedDrafts||{};const prior=store.savedDrafts[bkey()];store.savedDrafts[bkey()]=draftFingerprint();
+    store.savedDrafts=store.savedDrafts||{};const prior=store.savedDrafts[bkey()],fingerprint=draftFingerprint();store.savedDrafts[bkey()]=fingerprint;
+    if(pkg)savePackageVersion(pkg,changes,fingerprint);
     if (!save()) {store.savedDrafts[bkey()]=prior;return;}
     state.saveFlash = store.checkpoints[store.checkpoints.length - 1].at;
     render();
     setTimeout(() => { state.saveFlash = 0; const el = document.querySelector('[data-save-flash]'); if (el) el.remove(); }, 2400);
-    toast('已保存到本机，保存不会更新设备 · ' + store.checkpoints[store.checkpoints.length - 1].at);
+    toast(pkg?'内容包已保存 · 下发已就绪':'已保存到本机，保存不会更新设备 · ' + store.checkpoints[store.checkpoints.length - 1].at);
   }
 
   const state = {
-    view: 'overview', end: 'gmind', model: 'S', locale: (store.settings && store.settings.defaultLocale) || 'zh-Hans', branch: 'release/2.8',
-    navigator:'pages', pageQuery:'', zoom:'fit', page: 'gmind.home', slot: null, tab: 'all', q: '', scene: null, audioId: null,
-    releaseId: null, filter: 'all', showGrid: false, role: 'operator', cell: null, i18nFilter: 'all'
+    view: 'overview', packageId: null, end: 'gmind', model: 'S', locale: (store.settings && store.settings.defaultLocale) || 'zh-Hans', branch: 'release/2.8',
+    navigator:'pages', pageQuery:'', zoom:'fit', page: 'gmind.home', slot: null, tab: 'all', q: '', scene: null, audioId: null, globalQuery:'', globalEndFilter:'all', globalStatusFilter:'all', globalVersionFilter:'all',
+    globalModelFilter:'all',releaseId: null, filter: 'all', showGrid: false, role: 'operator', cell: null, i18nFilter: 'all'
   };
   const contextModel = () => state.end==='mobile'?'all':state.model;
   const contextLabel = () => state.end==='mobile'?'App · 多机型':state.model;
-  const bkey = () => `${state.branch}|${state.end}|${contextModel()}`;
+  const activePackage = () => state.packageId ? (store.packages||[]).find(p=>p.id===state.packageId)||null : null;
+  const packageScopeKey = (pkg, end=pkg.end, model=end==='mobile'?'all':pkg.model) => `package:${pkg.id}|${end}|${model}`;
+  const bkey = () => { const pkg=activePackage();return pkg?(pkg.scopeKey||packageScopeKey(pkg)):`${state.branch}|${state.end}|${contextModel()}`; };
   const audioKey = id => `${bkey()}|${id}`;
+  const seedPackageRecords = () => [
+    {id:'PKG-DEMO-001',name:'S 机型 · 首页体验优化',purpose:'优化清洁入口图标与首页引导',end:'gmind',model:'S',branch:'release/2.8',clientVersions:['feature-s-2-0-qt'],softwareBranchKind:'development',languages:['zh-Hans','en','ja','ar'],status:'draft',version:1,createdAt:'2026-12-06T09:30:00.000Z',updatedAt:'2026-12-08T10:20:00.000Z',createdBy:'林运营',isDemo:true},
+    {id:'PKG-DEMO-002',name:'部署工具 · 维护引导',purpose:'更新日常维护说明与示例素材',end:'deploy',model:'S',branch:'release/3.0',clientVersions:['master'],softwareBranchKind:'official',languages:['zh-Hans','en'],status:'approved',version:2,createdAt:'2026-12-05T14:00:00.000Z',updatedAt:'2026-12-07T16:45:00.000Z',createdBy:'陈内容',isDemo:true},
+    {id:'PKG-DEMO-003',name:'掌上高仙 · 新手引导',purpose:'App 新用户帮助内容更新',end:'mobile',model:'all',branch:'mobile/pending',clientVersions:['4.6.2'],languages:['zh-Hans','en'],status:'published',version:2,createdAt:'2026-12-03T11:00:00.000Z',updatedAt:'2026-12-06T13:15:00.000Z',createdBy:'林运营',isDemo:true}
+  ];
+  if(!store.packageListInitialized){
+    store.packages=seedPackageRecords();store.packageAudit=[];store.packageListInitialized=true;
+    const reviewPackage=store.packages.find(p=>p.id==='PKG-DEMO-002'),publishedPackage=store.packages.find(p=>p.id==='PKG-DEMO-003');
+    store.releases.push(
+      {id:'PKG-REL-DEMO-002',packageId:reviewPackage.id,scopeKey:packageScopeKey(reviewPackage),branch:reviewPackage.branch,end:reviewPackage.end,model:reviewPackage.model,title:'维护引导素材与中英文说明更新',type:'内容包版本',by:'陈内容',at:'2026-12-07 16:45',from:2,to:3,status:'approved',changes:[],snapshot:{},beforeContent:{},targets:store.devices.filter(d=>d.model===reviewPackage.model).map(d=>d.sn),deviceState:{},reviewHistory:[{actor:'陈内容',opinion:'提交内容包审核',at:'2026-12-07 16:45',result:'已提交'},{actor:'发布管理员',opinion:'内容范围与客户端适配已确认',at:'2026-12-07 17:10',result:'审核通过'}]},
+      {id:'PKG-REL-DEMO-003',packageId:publishedPackage.id,scopeKey:packageScopeKey(publishedPackage),branch:publishedPackage.branch,end:publishedPackage.end,model:'all',title:'App 新手引导内容更新',type:'内容包版本',by:'林运营',at:'2026-12-06 13:15',from:1,to:2,status:'completed',changes:[],snapshot:{},beforeContent:{},targets:[],deviceState:{},reviewHistory:[{actor:'林运营',opinion:'提交内容包审核',at:'2026-12-06 12:10',result:'已提交'},{actor:'发布管理员',opinion:'确认 App 语言与帮助文档范围',at:'2026-12-06 12:40',result:'审核通过'}]}
+    );
+    store.packageAudit.push({packageId:reviewPackage.id,at:'2026-12-07T16:45:00.000Z',actor:'陈内容',action:'提交审核',detail:'维护引导素材与中英文说明更新',result:'待审核'},{packageId:reviewPackage.id,at:'2026-12-07T17:10:00.000Z',actor:'发布管理员',action:'审核通过',detail:'内容范围与客户端适配已确认',result:'通过'},{packageId:publishedPackage.id,at:'2026-12-06T13:15:00.000Z',actor:'发布管理员',action:'内容包发布',detail:'App 新手引导内容更新 · v2',result:'成功'});
+    save();
+  }
+  store.packages=store.packages||[];store.packageAudit=store.packageAudit||[];store.globalCatalogMeta=store.globalCatalogMeta||{};store.globalLexiconOverrides=store.globalLexiconOverrides||{};store.globalAudioOverrides=store.globalAudioOverrides||{};store.globalCatalogAudit=store.globalCatalogAudit||[];store.packageLexiconSnapshots=store.packageLexiconSnapshots||{};store.packageLexiconBase=store.packageLexiconBase||{};store.packageLexiconDirty=store.packageLexiconDirty||{};store.packageAudioSnapshots=store.packageAudioSnapshots||{};store.packageAudioBase=store.packageAudioBase||{};store.packageAudioDirty=store.packageAudioDirty||{};
+  let migratedDemoBranches=false;
+  (store.packages||[]).filter(p=>p.isDemo&&p.end!=='mobile').forEach(pkg=>{
+    const mapped=pkg.id==='PKG-DEMO-001'?'feature-s-2-0-qt':pkg.id==='PKG-DEMO-002'?'master':null;
+    if(mapped&&pkg.clientVersions?.[0]!==mapped){pkg.clientVersions=[mapped];pkg.softwareBranchKind=D.softwareBranches?.find(v=>v.id===mapped)?.kind||'official';migratedDemoBranches=true;}
+  });
+  if(migratedDemoBranches)save();
+  if(store.packages.some(p=>p.id==='PKG-DEMO-002')&&!store.releases.some(r=>r.id==='PKG-REL-DEMO-002')){
+    const reviewPackage=store.packages.find(p=>p.id==='PKG-DEMO-002');
+    store.releases.push({id:'PKG-REL-DEMO-002',packageId:reviewPackage.id,scopeKey:packageScopeKey(reviewPackage),branch:reviewPackage.branch,end:reviewPackage.end,model:reviewPackage.model,title:'维护引导素材与中英文说明更新',type:'内容包版本',by:'陈内容',at:'2026-12-07 16:45',from:2,to:3,status:'approved',changes:[],snapshot:{},beforeContent:{},targets:store.devices.filter(d=>d.model===reviewPackage.model).map(d=>d.sn),deviceState:{},reviewHistory:[{actor:'陈内容',opinion:'提交内容包审核',at:'2026-12-07 16:45',result:'已提交'},{actor:'发布管理员',opinion:'内容范围与客户端适配已确认',at:'2026-12-07 17:10',result:'审核通过'}]});
+    if(!store.packageAudit.some(a=>a.packageId===reviewPackage.id&&a.action==='提交审核'))store.packageAudit.push({packageId:reviewPackage.id,at:'2026-12-07T16:45:00.000Z',actor:'陈内容',action:'提交审核',detail:'维护引导素材与中英文说明更新',result:'待审核'});
+    if(!store.packageAudit.some(a=>a.packageId===reviewPackage.id&&a.action==='审核通过'))store.packageAudit.push({packageId:reviewPackage.id,at:'2026-12-07T17:10:00.000Z',actor:'发布管理员',action:'审核通过',detail:'内容范围与客户端适配已确认',result:'通过'});
+    reviewPackage.status='approved';reviewPackage.version=2;
+    save();
+  }
+  if(store.packages.some(p=>p.id==='PKG-DEMO-003')&&!store.releases.some(r=>r.id==='PKG-REL-DEMO-003')){
+    const publishedPackage=store.packages.find(p=>p.id==='PKG-DEMO-003');
+    store.releases.push({id:'PKG-REL-DEMO-003',packageId:publishedPackage.id,scopeKey:packageScopeKey(publishedPackage),branch:publishedPackage.branch,end:publishedPackage.end,model:'all',title:'App 新手引导内容更新',type:'内容包版本',by:'林运营',at:'2026-12-06 13:15',from:1,to:2,status:'completed',changes:[],snapshot:{},beforeContent:{},targets:[],deviceState:{},reviewHistory:[{actor:'林运营',opinion:'提交内容包审核',at:'2026-12-06 12:10',result:'已提交'},{actor:'发布管理员',opinion:'确认 App 语言与帮助文档范围',at:'2026-12-06 12:40',result:'审核通过'}]});
+    if(!store.packageAudit.some(a=>a.packageId===publishedPackage.id&&a.action==='内容包发布'))store.packageAudit.push({packageId:publishedPackage.id,at:'2026-12-06T13:15:00.000Z',actor:'发布管理员',action:'内容包发布',detail:'App 新手引导内容更新 · v2',result:'成功'});
+    save();
+  }
+  const demoDeployPackage=store.packages.find(p=>p.id==='PKG-DEMO-002'),demoDeployRelease=store.releases.find(r=>r.id==='PKG-REL-DEMO-002');
+  if(demoDeployPackage?.isDemo&&demoDeployRelease?.status==='review'){
+    demoDeployPackage.status='approved';demoDeployPackage.version=demoDeployRelease.from;
+    demoDeployRelease.status='approved';demoDeployRelease.targets=demoDeployRelease.targets?.length?demoDeployRelease.targets:store.devices.filter(d=>d.model===demoDeployPackage.model).map(d=>d.sn);
+    demoDeployRelease.reviewHistory=demoDeployRelease.reviewHistory||[];
+    if(!demoDeployRelease.reviewHistory.some(h=>h.result==='审核通过'))demoDeployRelease.reviewHistory.push({actor:'发布管理员',opinion:'内容范围与客户端适配已确认',at:'2026-12-07 17:10',result:'审核通过'});
+    if(!store.packageAudit.some(a=>a.packageId===demoDeployPackage.id&&a.action==='审核通过'))store.packageAudit.push({packageId:demoDeployPackage.id,at:'2026-12-07T17:10:00.000Z',actor:'发布管理员',action:'审核通过',detail:'内容范围与客户端适配已确认',result:'通过'});
+    if(demoDeployPackage.scopeKey&&store.bundles[demoDeployPackage.scopeKey])store.bundles[demoDeployPackage.scopeKey].version=demoDeployRelease.from;
+    save();
+  }
+  if(demoDeployPackage?.isDemo&&demoDeployRelease?.status==='approved'){
+    let changed=false;
+    if(demoDeployPackage.status!=='approved'||demoDeployPackage.version!==demoDeployRelease.from){demoDeployPackage.status='approved';demoDeployPackage.version=demoDeployRelease.from;changed=true;}
+    if(!demoDeployRelease.targets?.length){demoDeployRelease.targets=store.devices.filter(d=>d.model===demoDeployPackage.model).map(d=>d.sn);changed=true;}
+    const demoBundle=demoDeployPackage.scopeKey&&store.bundles[demoDeployPackage.scopeKey];
+    if(demoBundle&&demoBundle.version!==demoDeployRelease.from){demoBundle.version=demoDeployRelease.from;changed=true;}
+    if(changed)save();
+  }
+  function ensurePackageScope(pkg) {
+    if(!pkg)return;
+    pkg.scopeKey=pkg.scopeKey||packageScopeKey(pkg);
+    if(pkg.initialized)return;
+    const sourceKey=`${pkg.branch}|${pkg.end}|${pkg.end==='mobile'?'all':pkg.model}`;
+    store.content[pkg.scopeKey]=clone(store.content[sourceKey]||{});
+    store.edits[pkg.scopeKey]={};
+    const baseBundle=store.bundles[sourceKey]||D.bundles[pkg.end+'|'+(pkg.end==='mobile'?'app':pkg.model)]||{};
+    store.bundles[pkg.scopeKey]={version:pkg.version||1,baseClientVersion:pkg.clientVersions?.[0]||baseBundle.baseClientVersion||'',templateVersion:baseBundle.templateVersion||1,locales:clone(pkg.languages||baseBundle.locales||['zh-Hans','en'])};
+    store.assetOverrides[pkg.scopeKey]=clone(store.publishedAssetOverrides?.[sourceKey]||{});
+    store.publishedAssetOverrides=store.publishedAssetOverrides||{};
+    store.publishedAssetOverrides[pkg.scopeKey]=clone(store.assetOverrides[pkg.scopeKey]);
+    store.custom=store.custom||[];
+    const packageAssetIds=new Set(store.custom.filter(a=>a.scope===pkg.scopeKey).map(a=>a.id));
+    store.custom.filter(a=>a.scope===sourceKey).forEach(asset=>{if(!packageAssetIds.has(asset.id))store.custom.push({...clone(asset),scope:pkg.scopeKey,models:pkg.end==='mobile'?[...(asset.models||D.mobileModels||[])]:[pkg.model]});});
+    Object.entries(store.audio||{}).forEach(([key,value])=>{
+      if(key.startsWith(sourceKey+'|')&&!value.dirty)store.audio[pkg.scopeKey+key.slice(sourceKey.length)]=clone(value);
+    });
+    ensurePackageLexiconSnapshot(pkg);
+    ensurePackageAudioSnapshot(pkg);
+    pkg.initialized=true;
+    save();
+  }
+  function packageStatus(pkg) {
+    const key=pkg.scopeKey||packageScopeKey(pkg);
+    const hasEdits=Object.values(store.edits?.[key]||{}).some(slots=>Object.keys(slots||{}).length);
+    const hasDirtyAudio=Object.entries(store.audio||{}).some(([k,v])=>k.startsWith(key+'|')&&v.dirty);
+    const hasDirtyAssets=Object.values(store.assetOverrides?.[key]||{}).some(v=>v.dirty);
+    const hasLexiconSync=!!store.packageLexiconDirty?.[key],hasGlobalAudioSync=!!store.packageAudioDirty?.[key];
+    const fingerprint=packageDraftFingerprint(key);
+    if(hasEdits||hasDirtyAudio||hasDirtyAssets||hasLexiconSync||hasGlobalAudioSync)return pkg.savedFingerprint===fingerprint?'pending':'draft';
+    const latest=(store.releases||[]).filter(r=>r.packageId===pkg.id).slice(-1)[0];
+    if(latest?.status==='completed')return 'completed';
+    if(['review','approved','rolling','paused','failed'].includes(latest?.status))return 'pending';
+    if(['pending','approved','review','rolling','paused','failed'].includes(pkg.status))return 'pending';
+    return ['completed','published'].includes(pkg.status)?'completed':'draft';
+  }
+  function packageDraftFingerprint(key) {
+    return JSON.stringify({edits:store.edits[key]||{},audio:Object.fromEntries(Object.entries(store.audio||{}).filter(([k,v])=>k.startsWith(key+'|')&&v.dirty)),assetOverrides:Object.fromEntries(Object.entries(store.assetOverrides?.[key]||{}).filter(([,v])=>v.dirty)),packageLexicon:store.packageLexiconDirty?.[key]?store.packageLexiconSnapshots?.[key]||{}:null,packageAudio:store.packageAudioDirty?.[key]?store.packageAudioSnapshots?.[key]||{}:null});
+  }
+  const PACKAGE_STATUS={draft:'编辑',pending:'待下发',completed:'已完成'};
+  const packageEndName=id=>D.ends.find(e=>e.id===id)?.name||id;
+  const packageModelName=p=>p.end==='mobile'?'独立 App':p.model;
+  function packageGlobalActions(pkg) {
+    const status=packageStatus(pkg),fingerprint=packageDraftFingerprint(bkey()),dirty=!!pendingChanges().length&&pkg.savedFingerprint!==fingerprint,canSave=can('edit')||can('translate');
+    const statusTag=`<span class="package-action-state ${status}">${PACKAGE_STATUS[status]}</span>`;
+    const deployRelease=packageRelease(pkg,'approved')||packageRelease(pkg,'review')||packageRelease(pkg,'failed')||packageRelease(pkg,'paused'),rolling=packageRelease(pkg,'rolling');
+    const deployDisabled=status!=='pending'||pkg.end==='mobile'||!can('publish')||!!rolling||!deployRelease;
+    return `<div class="package-global-actions">${statusTag}<button class="package-action-secondary" data-act="save-draft" ${dirty&&canSave&&!rolling?'':'disabled'}>保存</button><button class="primary package-deploy-button" data-act="deploy-package" data-package="${esc(pkg.id)}" ${deployDisabled?'disabled':''} title="${pkg.end==='mobile'?'掌上高仙 App 分发接口尚未接入':!can('publish')?'需要发布角色':status!=='pending'?'请先保存内容包':rolling?'正在下发中':'下发'}">下发</button></div>`;
+  }
   if (!store.schema3) {
     ['content','edits','bundles'].forEach(field => { const old = store[field]; store[field] = {}; Object.entries(old).forEach(([k,v]) => { store[field]['release/2.8|' + k] = v; }); });
     const oldAudio = store.audio; store.audio = {}; Object.entries(oldAudio).forEach(([k,v]) => { store.audio['release/2.8|gmind|' + k] = v; });
@@ -183,6 +321,7 @@
   function syncUrl() {
     const u = new URL(location.href);
     ['end', 'model', 'locale', 'branch'].forEach(k => u.searchParams.set(k, state[k]));
+    if(state.packageId)u.searchParams.set('package',state.packageId);else u.searchParams.delete('package');
     history.replaceState(null, '', u);
   }
   const templatesFor = end => D.templates.filter(t => t.end === end);
@@ -233,6 +372,9 @@
       const published=store.publishedAssetOverrides?.[bkey()]?.[id];
       out.push({pageId:'assets',pageName:'素材库',slotId:id,slotLabel:assetLabel(asset)||id,kind:kindName(asset?.kind||'image'),before:published&&!published.source?published.name:'原始素材',after:v.source?'原始素材':v.name,note:'素材文件替换'});
     });
+    const pkg=activePackage();
+    if(pkg&&store.packageLexiconDirty?.[b])out.push({pageId:'lexicon',pageName:'全局词库同步',slotLabel:'多语言词条',kind:'词库',before:'内容包词库快照',after:`全局词库 v${store.packageLexiconSnapshots?.[b]?.globalVersion||'最新'}`,note:'词库多语言版本同步'});
+    if(pkg&&store.packageAudioDirty?.[b])out.push({pageId:'audio',pageName:'全局音频同步',slotLabel:'多语言音频',kind:'音频',before:'内容包音频快照',after:'全局音频多语言更新',note:'音频语言版本同步'});
     return out;
   }
   const kindName = k => ({ audio:'音频', text: '文案', icon: '图标', image: '图片', video: '视频', mode: '图标组' }[k] || '资源');
@@ -277,13 +419,16 @@
     { id: 'settings', name: '设置', icon: 'gear' }
   ];
 
-  const ROUTES = VIEWS.concat([{ id: 'editor' }, { id: 'select' }, { id: 'i18n' }, { id: 'drafts' }]);
+  const GLOBAL_CATALOG_VIEWS=['global-assets','global-lexicon','global-audio','global-knowledge'];
+  const ROUTES = VIEWS.concat([{ id: 'editor' }, { id: 'select' }, { id: 'i18n' }, { id: 'drafts' }, { id:'lexicon' }, { id:'knowledge' },...GLOBAL_CATALOG_VIEWS.map(id=>({id}))]);
   const isRoute = id => ROUTES.some(r => r.id === id);
 
   function header() {
     const end = D.ends.find(e => e.id === state.end);
     if (state.view === 'editor') return editorHeader();
-    if(['overview','select'].includes(state.view))return `<header class="top entry-top"><div class="wordmark"><span class="studio-monogram">C</span>Content Studio<span>内容资产管理</span></div><div class="entry-top-meta"><span class="prototype-tag">交互原型</span><span class="user-chip">L</span><span>内容工作台</span></div></header>`;
+    if(['overview','select'].includes(state.view))return `<header class="top entry-top"><div class="wordmark"><span class="studio-monogram">C</span>Content Studio<span>内容资产管理</span></div><div class="entry-top-meta"><span class="prototype-tag">交互原型</span><span class="user-chip">L</span><span>内容包工作台</span></div></header>`;
+    if(GLOBAL_CATALOG_VIEWS.includes(state.view)){const title=({ 'global-assets':'素材库','global-lexicon':'全局词库','global-audio':'音频','global-knowledge':'知识文档'})[state.view];return `<header class="top global-catalog-header"><div class="wordmark" data-act="view" data-view="overview" role="button" tabindex="0"><span class="studio-monogram">C</span>Content Studio<span>全局内容资产</span></div><span class="tag gray">${title} · 跨应用端</span><span class="tag">示例数据</span></header>`;}
+    if(activePackage())return `<header class="top package-context-header"><button class="quiet package-back-button" data-act="package-list">${svg('back')} 内容包列表</button><div class="package-context-title"><b>${esc(activePackage().name)}</b><span>${esc(packageEndName(activePackage().end))} · ${esc(packageModelName(activePackage()))} · 机端版本 ${esc((activePackage().clientVersions||[]).join('、')||'待配置')}</span></div><span class="package-version-chip">内容包 v${packageDisplayVersion(activePackage())}</span>${packageGlobalActions(activePackage())}</header>`;
     const versionLabel='内容包 v'+bundle().version;
     const contextTag=state.end==='mobile'?'掌上高仙 · App 版本待确认':`${end.name} · ${contextLabel()} · ${branchName()}`;
     return `<header class="top">
@@ -297,12 +442,26 @@
   }
 
   function rail() {
-    if(['overview','select','publish','drafts'].includes(state.view))return '';
-    const items=[['editor','UI','device'],['audio','音频','audio'],['assets','素材库','image']];
-    return `<nav class="rail" aria-label="工作区导航"><button data-act="view" data-view="overview" title="返回应用与版本选择">${svg('back')}<span>返回</span></button>${items.map(([id,name,icon])=>`<button data-act="view" data-view="${id}" class="${state.view===id?'active':''}" ${id==='audio'&&state.end==='mobile'?'disabled title="此 App 原型未配置音频"':''}>${svg(icon)}<span>${name}</span></button>`).join('')}<div class="avatar">lin</div></nav>`;
+    if(['overview',...GLOBAL_CATALOG_VIEWS].includes(state.view)){
+      const items=[['overview','工作台','box'],['global-assets','素材库','image'],['global-lexicon','全局词库','globe'],['global-audio','音频','audio'],['global-knowledge','知识文档','layers']];
+      return `<nav class="rail global-rail" aria-label="全局内容导航">${items.map(([id,name,icon])=>`<button data-act="view" data-view="${id}" class="${state.view===id?'active':''}" ${id==='overview'?'aria-current="page"':''}>${svg(icon)}<span>${name}</span></button>`).join('')}<div class="avatar">lin</div></nav>`;
+    }
+    if(['select','drafts','settings'].includes(state.view))return '';
+    const items=activePackage()?[['editor','UI 素材位','device'],['assets','素材库','image'],['audio','机器人音频','audio'],['lexicon','词库','globe'],['knowledge','知识文档','layers'],['publish','版本记录','clock']]:[['editor','UI','device'],['audio','音频','audio'],['assets','素材库','image']];
+    return `<nav class="rail package-rail" aria-label="内容包工作区导航"><button data-act="package-list" title="返回内容包列表">${svg('back')}<span>内容包</span></button>${items.map(([id,name,icon])=>`<button data-act="view" data-view="${id}" class="${state.view===id?'active':''}" ${id==='audio'&&state.end==='mobile'?'disabled title="掌上高仙内容包暂未配置机器人音频"':''}>${svg(icon)}<span>${name}</span></button>`).join('')}</nav>`;
   }
 
   function contextBar(opts) {
+    if(activePackage()){
+      const ch=pendingChanges()||[];
+      const pageCount=new Set(ch.map(c=>c.pageId)).size;
+      const assetCount=ch.filter(c=>['图标','图片','视频','图标组'].includes(c.kind)).length;
+      const textCount=ch.filter(c=>c.kind==='文案').length;
+      const audioCount=ch.filter(c=>c.kind==='音频').length;
+      const pkgKey=activePackage().scopeKey||packageScopeKey(activePackage());
+      const syncFlags=[store.packageLexiconDirty?.[pkgKey]?'词库待同步':'',store.packageAudioDirty?.[pkgKey]?'音频待同步':''].filter(Boolean).join(' / ');
+      return `<div class="package-scope-bar"><span>内容包范围</span><b>${esc(packageEndName(activePackage().end))} · ${esc(packageModelName(activePackage()))}</b><span>机端版本 ${(activePackage().clientVersions||[]).map(esc).join('、')||'待配置'}</span><span>语言 ${esc((activePackage().languages||[]).map(localeName).join(' / '))}</span><span class="package-completeness">本次改动：${pageCount} 页 · 素材 ${assetCount} · 文案 ${textCount}${audioCount?' · 音频 '+audioCount:''}${syncFlags?' · '+esc(syncFlags):''}</span></div>`;
+    }
     const ends = availableEnds().map(e => `<option value="${e.id}" ${state.end === e.id ? 'selected' : ''}>${e.name}</option>`).join('');
     const models = D.models.map(m => `<option ${state.model === m ? 'selected' : ''}>${m}</option>`).join('');
     const locales = D.locales.map(l => `<option value="${l.id}" ${state.locale === l.id ? 'selected' : ''}>${l.name}</option>`).join('');
@@ -375,16 +534,18 @@
   function editorHeader() {
     const page = pageDef(state.page);
     const mobile=state.end==='mobile';
+    const pkg=activePackage();
     return `<header class="studio-header">
-      <button class="studio-brand quiet" data-act="view" data-view="overview" title="返回版本工作台"><span class="brand-symbol">◆</span>Content Studio</button>
-      <div class="studio-path"><button class="quiet" data-act="view" data-view="select">${mobile?'独立 App':esc(branchName())}</button><span>/</span>${mobile?'':`<span>${esc(D.ends.find(e=>e.id===state.end).name)}</span><span>/</span>`}<b>${esc(page?.name || '页面')}</b></div>
-      <div class="studio-header-actions">${mobile?'<span class="tag gray app-model-scope">多机型 App</span>':`<select aria-label="机型" data-sel="model">${D.models.map(m=>`<option ${m===state.model?'selected':''}>${m}</option>`).join('')}</select>`}
+      <button class="studio-brand quiet" data-act="${pkg?'package-list':'view'}" ${pkg?'':'data-view="overview"'} title="${pkg?'返回内容包列表':'返回工作台'}"><span class="brand-symbol">◆</span>Content Studio</button>
+      <div class="studio-path">${pkg?`<button class="quiet" data-act="package-list">${esc(pkg.name)}</button><span>/</span>`:`<button class="quiet" data-act="view" data-view="select">${mobile?'独立 App':esc(branchName())}</button><span>/</span>`}${mobile?'':`<span>${esc(D.ends.find(e=>e.id===state.end).name)}</span><span>/</span>`}<b>${esc(page?.name || '页面')}</b></div>
+      <div class="studio-header-actions">${pkg?`<span class="tag gray">${esc(packageModelName(pkg))}</span>`:mobile?'<span class="tag gray app-model-scope">多机型 App</span>':`<select aria-label="机型" data-sel="model">${D.models.map(m=>`<option ${m===state.model?'selected':''}>${m}</option>`).join('')}</select>`}
       <select aria-label="编辑语言" data-sel="locale">${supportedLocales().map(l=>`<option value="${l.id}" ${l.id===state.locale?'selected':''}>${l.name}</option>`).join('')}</select>
-      <button data-act="preview">预览</button><button data-act="save-draft">保存</button><button class="primary" data-act="submit" ${pendingChanges().length&&can('submit')?'':'disabled'} title="${can('submit')?'':'当前角色不能提交审核'}">提交审核${pendingChanges().length?' · '+pendingChanges().length:''}</button></div>
+      ${pkg?packageGlobalActions(pkg):`<button data-act="preview">预览</button><button data-act="save-draft">保存</button><button class="primary" data-act="submit" ${pendingChanges().length&&can('submit')?'':'disabled'} title="${can('submit')?'':'当前角色不能提交审核'}">提交审核${pendingChanges().length?' · '+pendingChanges().length:''}</button>`}</div>
     </header>`;
   }
 
   function viewEditor() {
+    const pkg=activePackage();
     const pages = (NATIVE?.PAGE_IDS[state.end] || pageDefs(state.end, state.model).map(p=>p.id))
       .map(pageDef).filter(p=>p && p.templateId && template(p.templateId)?.nativeType);
     const page = pages.find(p => p.id === state.page) || pages[0];
@@ -407,7 +568,7 @@
         </section>
       <aside class="right">${tpl?materialDock(tpl)+inspector(tpl):pageInfo(page)}</aside>
     </div>
-    <footer class="studio-footer"><span class="draft-indicator">● <span data-save-label>${saveStatus()}</span><small>保存不会更新设备</small></span><span>${tpl?`${tpl.designWidth||1024} × ${Math.round((tpl.designWidth||1024)/tpl.ratio)} · `:''}<span data-zoom-label>适应画板</span></span><div class="row"><button class="quiet small" data-act="translation-center">${svg('globe')} 翻译待办 <span data-translation-count>${translationIssues().length||''}</span></button><button class="small" data-act="view" data-view="publish">发布中心</button></div></footer>`;
+    <footer class="studio-footer"><span class="draft-indicator">● <span data-save-label>${saveStatus()}</span><small>${pkg?'仅保存到当前内容包':'保存不会更新设备'}</small></span><span>${tpl?`${tpl.designWidth||1024} × ${Math.round((tpl.designWidth||1024)/tpl.ratio)} · `:''}<span data-zoom-label>适应画板</span></span><div class="row"><button class="quiet small" data-act="translation-center">${svg('globe')} 翻译待办 <span data-translation-count>${translationIssues().length||''}</span></button><button class="small" data-act="view" data-view="publish">${pkg?'版本记录':'发布中心'}</button></div></footer>`;
   }
 
   function refreshDirty() {
@@ -415,7 +576,7 @@
     const btn = document.querySelector('[data-act="submit"]');
     if (btn) {
       btn.disabled = !n || !can('submit');
-      btn.innerHTML = '提交审核' + (n ? ' · ' + n : '');
+      btn.innerHTML = (activePackage()?'提交包审核':'提交审核') + (n ? ' · ' + n : '');
     }
     const saved = document.querySelector('[data-save-label]'); if(saved) saved.textContent = saveStatus();
     const undo=document.querySelector('[data-act="undo-edit"]');if(undo)undo.disabled=!historyAllowed(historyStack().undo.at(-1));
@@ -427,6 +588,15 @@
     if (foot) foot.textContent = '内容版本 v' + bundle().version + (n ? ' → v' + (bundle().version + 1) + '（待发布 ' + n + ' 处）' : '（已是最新）');
     const item = document.querySelector('.page-item.active');
     if (item && n && !item.querySelector('.dot')) { const d = document.createElement('i'); d.className = 'dot'; item.appendChild(d); }
+    refreshPackageActions();
+  }
+  function refreshPackageActions() {
+    const pkg=activePackage();if(!pkg)return;
+    const status=packageStatus(pkg),fingerprint=packageDraftFingerprint(bkey()),unsaved=!!pendingChanges().length&&pkg.savedFingerprint!==fingerprint;
+    const stateTag=document.querySelector('.package-action-state');if(stateTag){stateTag.textContent=PACKAGE_STATUS[status];stateTag.className='package-action-state '+status;}
+    const saveButton=document.querySelector('.package-global-actions [data-act="save-draft"]');if(saveButton)saveButton.disabled=!(unsaved&&(can('edit')||can('translate'))&&!packageRelease(pkg,'rolling'));
+    const release=packageRelease(pkg,'approved')||packageRelease(pkg,'review')||packageRelease(pkg,'failed')||packageRelease(pkg,'paused'),rolling=packageRelease(pkg,'rolling');
+    const deployButton=document.querySelector('.package-global-actions [data-act="deploy-package"]');if(deployButton)deployButton.disabled=status!=='pending'||pkg.end==='mobile'||!can('publish')||!!rolling||!release;
   }
 
   function isOverridden(pageId, slotId) {
@@ -475,7 +645,7 @@
     if(!slot||slot.kind==='text')return [];
     const kind=slot.kind==='mode'?'icon':slot.kind,q=(state.dockQuery||'').trim().toLowerCase();
     const current=value(state.page,slot).asset;
-    let list=allAssets().filter(a=>a.kind===kind&&(state.end==='mobile'?appAssetMatchesModel(a,state.assetModelFilter):(!a.model||a.model===state.model))&&(!slot.modelBound||state.end==='mobile'||a.model===state.model)&&(!q||assetLabel(a).toLowerCase().includes(q)));
+    let list=allAssets().filter(a=>a.kind===kind&&(store.globalCatalogMeta?.[globalMetaKey('assets',a.id)]?.status!=='deprecated'||a.id===current)&&(state.end==='mobile'?appAssetMatchesModel(a,state.assetModelFilter):(!a.model||a.model===state.model))&&(!slot.modelBound||state.end==='mobile'||a.model===state.model)&&(!q||assetLabel(a).toLowerCase().includes(q)));
     if(state.dockFilter==='current')list=list.filter(a=>a.id===current);
     if(state.dockFilter==='recent')list=list.filter(a=>a.custom).reverse();
     if(state.dockFilter==='favorites')list=list.filter(a=>store.favorites?.includes(a.id));
@@ -520,12 +690,22 @@
   /* ---------------- 视图：音频 ---------------- */
   function audioPatch(soundId) { return store.audio[audioKey(soundId)] || {}; }
   function audioItem(soundId) {
-    const base = D.audio.find(a => a.id === soundId);
-    return Object.assign({}, base, audioPatch(soundId));
+    const base=D.audio.find(a=>a.id===soundId);if(!base)return null;
+    const pkg=activePackage(),global=currentGlobalAudioItem(soundId),shared=pkg?(ensurePackageAudioSnapshot(pkg)[soundId]||global):global,patch=audioPatch(soundId);
+    return {...clone(base),...clone(shared||{}),...clone(patch),text:{...base.text,...(shared?.text||{}),...(patch.text||{})},audio:{...base.audio,...(shared?.audio||{}),...(patch.audio||{})}};
   }
   function audioDefs(model=state.model) {
     const ids=D.branchAudio?.[state.branch] || [];
-    return D.audio.filter(a=>a.models.includes(model)&&ids.includes(a.id));
+    return D.audio.filter(a=>a.models.includes(model)&&ids.includes(a.id)&&store.globalCatalogMeta?.[globalMetaKey('audio',a.id)]?.status!=='deprecated');
+  }
+  function packageAudioCoverage(items) {
+    const locales=supportedLocales(),pkg=activePackage(),sync=packageAudioSyncChanges(pkg),key=pkg.scopeKey||packageScopeKey(pkg),syncing=!!store.packageAudioDirty[key];
+    const syncAction=syncing?'<button class="package-sync-button" disabled>已同步 · 待保存</button>':sync.count?`<button class="package-sync-button" data-act="sync-package-audio">同步全局更新 · ${sync.count}</button>`:'<span class="package-readonly-note">已与全局版本同步</span>';
+    return `<section class="package-audio-coverage"><div><b>本包音频语种覆盖</b><span>按包内启用语种统计文案与音频；点击语种切换下方编辑内容。${sync.count?'检测到全局有多语言更新。':''}</span>${syncAction}</div><div class="package-audio-language-list">${locales.map(locale=>{
+      const texts=items.filter(a=>String(audioItem(a.id).text?.[locale.id]||'').trim()).length;
+      const clips=items.filter(a=>{const it=audioItem(a.id);return !!(it.clips?.[locale.id]||it.audio?.[locale.id]);}).length;
+      return `<button class="package-audio-language ${state.locale===locale.id?'active':''}" data-act="package-audio-locale" data-locale="${locale.id}"><b>${esc(locale.short)}</b><span>${esc(locale.name)}</span><small>文案 ${texts}/${items.length} · 音频 ${clips}/${items.length}</small></button>`;
+    }).join('')}</div></section>`;
   }
   function audioIssues() {
     return Object.entries(store.audio).filter(([k,v])=>k.startsWith(bkey()+'|')&&v.dirty).flatMap(([k,v])=>{
@@ -544,33 +724,36 @@
   }
   function viewAudio() {
     const all=audioDefs();
+    const pkg=activePackage();
     const query=(state.audioQ||'').trim().toLowerCase();
     const items=all.filter(a=>(!state.scene||state.scene==='all'||a.scene===state.scene)&&(!query||[a.id,a.name,audioItem(a.id).text[state.locale]||''].some(x=>x.toLowerCase().includes(query))));
     const dirty=Object.entries(store.audio).filter(([k,v])=>k.startsWith(bkey()+'|')&&v.dirty).length;
-    return `<div class="toolbar audio-table-head"><button class="quiet small" data-act="view" data-view="select">${svg('back')} 返回机型内容配置</button><div class="row spread"><div><h1>机器人音频</h1><p class="muted">${esc(branchName())} / ${esc(state.model)} · ${all.length} 条音频 · 仅替换现有条目</p></div><div class="row"><button data-act="save-draft">保存</button><button class="primary" data-act="submit" ${dirty&&can('submit')?'':'disabled'}>提交审核${dirty?' · '+dirty:''}</button></div></div>
-      <div class="audio-filters"><label>版本 <select data-sel="branch" aria-label="音频版本">${D.branches.filter(b=>b.line==='robot').map(b=>`<option value="${b.id}" ${b.id===state.branch?'selected':''}>${esc(b.name)}</option>`).join('')}</select></label><label>机型 <select data-sel="model" aria-label="音频机型">${D.models.map(m=>`<option ${m===state.model?'selected':''}>${m}</option>`).join('')}</select></label><label>语言 <select data-sel="locale" aria-label="音频语言">${D.locales.map(l=>`<option value="${l.id}" ${l.id===state.locale?'selected':''}>${l.name}</option>`).join('')}</select></label><label>场景 <select data-audio-scene aria-label="音频场景"><option value="all">全部场景</option>${D.audioScenes.map(x=>`<option ${x===state.scene?'selected':''}>${esc(x)}</option>`).join('')}</select></label><input class="search" data-act="audio-search" aria-label="搜索音频" placeholder="搜索 ID、文件名或文案" value="${esc(state.audioQ||'')}"></div></div>
-      <div class="content audio-table-content"><div class="audio-workflow"><span>① 选择语言</span><span>② 修改文案 / 替换音频</span><span>③ 试听核对</span><span>④ 提交审核与下发</span></div><div class="table-wrap"><table class="audio-file-table"><thead><tr><th>Sound ID</th><th>文件名 / 资源名</th><th>播报文案 · ${esc(localeName(state.locale))}</th><th>音频文件与试听</th><th>操作</th></tr></thead><tbody>${items.map(a=>{
+    return `<div class="toolbar audio-table-head">${pkg?'':`<button class="quiet small" data-act="view" data-view="select">${svg('back')} 返回机型内容配置</button>`}<div class="row spread"><div><h1>机器人音频</h1><p class="muted">${pkg?esc(pkg.name)+' · 内容包 v'+packageDisplayVersion(pkg):esc(branchName())+' / '+esc(state.model)} · ${all.length} 条音频 · 仅替换现有条目</p></div>${pkg?'':`<div class="row"><button data-act="save-draft">保存</button><button class="primary" data-act="submit" ${dirty&&can('submit')?'':'disabled'}>提交审核${dirty?' · '+dirty:''}</button></div>`}</div>
+      <div class="audio-filters">${pkg?`<label>适用范围 <input value="${esc(packageModelName(pkg))} · ${(pkg.clientVersions||[]).map(esc).join('/')}" readonly aria-label="内容包适用范围"></label>`:`<label>版本 <select data-sel="branch" aria-label="音频版本">${D.branches.filter(b=>b.line==='robot').map(b=>`<option value="${b.id}" ${b.id===state.branch?'selected':''}>${esc(b.name)}</option>`).join('')}</select></label><label>机型 <select data-sel="model" aria-label="音频机型">${D.models.map(m=>`<option ${m===state.model?'selected':''}>${m}</option>`).join('')}</select></label>`}<label>语言 <select data-sel="locale" aria-label="音频语言">${supportedLocales().map(l=>`<option value="${l.id}" ${l.id===state.locale?'selected':''}>${l.name}</option>`).join('')}</select></label><label>场景 <select data-audio-scene aria-label="音频场景"><option value="all">全部场景</option>${D.audioScenes.map(x=>`<option ${x===state.scene?'selected':''}>${esc(x)}</option>`).join('')}</select></label><input class="search" data-act="audio-search" aria-label="搜索音频" placeholder="搜索 ID、文件名或文案" value="${esc(state.audioQ||'')}"></div></div>${pkg?packageAudioCoverage(all):''}
+      <div class="content audio-table-content"><div class="audio-workflow"><span>① 选择语言</span><span>② 修改文案 / 替换音频</span><span>③ 试听核对</span><span>④ ${pkg?'保存后下发':'提交审核与下发'}</span></div><div class="table-wrap"><table class="audio-file-table"><thead><tr><th>Sound ID</th><th>文件名 / 资源名</th><th>播报文案 · ${esc(localeName(state.locale))}</th><th>音频文件与试听</th><th>操作</th></tr></thead><tbody>${items.map(a=>{
         const it=audioItem(a.id),asset=allAssets().find(x=>x.id===it.clips?.[state.locale]),url=blobUrls[asset?.id],sample=it.src?.[state.locale];
         return `<tr data-audio-row="${a.id}"><td class="mono">${esc(a.id)}<small>${esc(a.scene)}</small></td><td class="audio-filename"><b>${esc(asset?.name||a.name)}</b><small>${asset?'当前语言文件':sample?'示例音频':'登记资源名 · 原文件未接入'}</small></td><td><textarea rows="2" data-act="audio-text" data-audio="${a.id}" data-locale="${state.locale}" aria-label="${a.id} 播报文案" dir="${state.locale==='ar'?'rtl':'auto'}" ${languageEditor()?'':'disabled'} placeholder="此语言尚无播报文案">${esc(it.text[state.locale]||'')}</textarea><span class="audio-row-status">${audioRowStatus(it)}</span></td><td>${url?`<audio controls preload="metadata" src="${url}" aria-label="${a.id} 音频试听"></audio><small>已保存到本机 · ${Math.round((asset.bytes||0)/1024)} KB</small>`:sample?`<audio controls preload="metadata" src="${sample}" aria-label="${a.id} 示例音频试听"></audio><small>示例音频 · 可试听</small>`:`<div class="audio-file-empty">${svg('audio')} ${it.audio[state.locale]?'原音频文件尚未接入':'尚无该语言音频'}<small>上传替换后可试听</small></div>`}</td><td><button class="small" data-act="upload-audio" data-audio="${a.id}" ${can('edit')?'':'disabled'}>替换音频</button></td></tr>`;
-      }).join('')||'<tr><td colspan="5" class="empty">当前版本、机型下没有匹配的音频</td></tr>'}</tbody></table></div><p class="hint">替换仅影响 ${esc(branchName())} / ${esc(state.model)} / ${esc(localeName(state.locale))}。不支持新增或删除音频条目。示例音频由本机合成，仅用于试听演示；上传文件与草稿保存在本机。</p></div>`;
+      }).join('')||'<tr><td colspan="5" class="empty">当前范围下没有匹配的音频</td></tr>'}</tbody></table></div><p class="hint">替换仅影响 ${pkg?`内容包「${esc(pkg.name)}」`:esc(branchName())+' / '+esc(state.model)} / ${esc(localeName(state.locale))}。不支持新增或删除音频条目。示例音频由本机合成，仅用于试听演示；上传文件与草稿保存在本机。</p></div>`;
   }
 
   /* ---------------- 视图：发布 ---------------- */
-  function releaseLabel(s) {
+  function releaseLabel(s,packageScoped=false) {
+    if(packageScoped)return ({review:'待下发',approved:'待下发',rolling:'待下发',completed:'已完成',failed:'待下发',paused:'待下发',rolledback:'已完成'}[s]||s);
     return ({ review: '待审核', approved: '待发布', rolling: '下发中', completed: '下发成功', failed: '下发失败', paused: '已暂停', rolledback: '已回滚' }[s] || s);
   }
   function viewPublish() {
     const tab = state.publishTab || 'releases';
-    const base = store.releases.filter(r=>(r.branch||'release/2.8')===state.branch && r.end===state.end && (r.model===contextModel()||(state.end==='mobile'&&D.models.includes(r.model))));
+    const pkg=activePackage();
+    const base = store.releases.filter(r=>pkg?r.packageId===pkg.id:(r.branch||'release/2.8')===state.branch && r.end===state.end && (r.model===contextModel()||(state.end==='mobile'&&D.models.includes(r.model))));
     const active = base.filter(r => ['review','approved','rolling','paused'].includes(r.status));
     const records = base.filter(r => ['completed','failed','rolledback'].includes(r.status));
     const list = (tab === 'records' ? records : active).slice().reverse();
-    const tabs = `<div class="seg view-tabs"><button data-act="publish-tab" data-tab="releases" class="${tab==='releases'?'on':''}">发布单</button><button data-act="publish-tab" data-tab="records" class="${tab==='records'?'on':''}">发布记录</button><button data-act="publish-tab" data-tab="audit" class="${tab==='audit'?'on':''}">审计</button></div>`;
-    if (tab === 'audit') return `<div class="toolbar"><div class="row spread"><div class="row"><h1>发布中心</h1>${tabs}</div></div></div>` + auditView();
+    const tabs = `<div class="seg view-tabs"><button data-act="publish-tab" data-tab="releases" class="${tab==='releases'?'on':''}">${pkg?'待下发':'发布单'}</button><button data-act="publish-tab" data-tab="records" class="${tab==='records'?'on':''}">${pkg?'历史版本':'发布记录'}</button><button data-act="publish-tab" data-tab="audit" class="${tab==='audit'?'on':''}">${pkg?'操作记录':'审计'}</button></div>`;
+    if (tab === 'audit') return `<div class="toolbar"><div class="row spread"><div class="row"><h1>${pkg?'版本记录':'发布中心'}</h1>${tabs}</div></div></div>` + auditView();
     const rel = list.find(r => r.id === state.releaseId) || list[0];
     return `<div class="toolbar"><div class="row spread">
-        <div class="row"><h1>发布中心</h1>${tabs}</div>
-        <div class="row"><button class="quiet small" data-act="view" data-view="overview">返回首页</button><button data-act="new-release" ${pendingChanges().length ? '' : 'disabled'}>${svg('plus')} 用当前改动建发布单</button></div></div>
+        <div class="row"><h1>${pkg?'版本记录':'发布中心'}</h1>${tabs}</div>
+        <div class="row"><button class="quiet small" data-act="${pkg?'package-list':'view'}" ${pkg?'':'data-view="overview"'}>${pkg?'返回内容包列表':'返回首页'}</button>${pkg?'':`<button data-act="new-release" ${pendingChanges().length ? '' : 'disabled'}>${svg('plus')} 用当前改动建发布单</button>`}</div></div>
       ${contextBar()}
     </div>
     <div class="release-layout">
@@ -578,7 +761,7 @@
         <h3>${tab === 'records' ? '发布记录' : '发布单'}</h3>
         ${list.length ? list.map(r => `<button class="release-item ${rel && r.id === rel.id ? 'active' : ''}" data-act="open-release" data-id="${r.id}">
           <b>${esc(r.title || r.id)}</b>
-          <span class="tag ${r.status === 'completed' ? '' : r.status === 'rolledback' ? 'red' : 'amber'}">${releaseLabel(r.status)}</span>
+          <span class="tag ${r.status === 'completed' ? '' : r.status === 'rolledback' ? 'red' : 'amber'}">${releaseLabel(r.status,!!pkg)}</span>
           <i>${esc(r.id)} · v${r.from} → v${r.to}</i>
         </button>`).join('') : '<div class="empty small">还没有发布单</div>'}
       </aside>
@@ -612,8 +795,8 @@
         <td>v${d.content}</td><td>v${r.to}</td>
         <td><span class="state s-${st.state}">${stateName(st.state)}</span></td>
         <td>${st.progress ? `<div class="progress"><span style="width:${st.progress}%"></span></div>` : '—'}</td>
-        <td class="small muted">${esc(st.reason || '—')}</td>
-        <td class="small">${st.state === 'pending' ? `<button class="quiet small" data-act="dev-online" data-sn="${esc(sn)}">上线并拉取</button>` : ''}${st.state === 'failed' ? `<button class="quiet small" data-act="dev-retry" data-sn="${esc(sn)}">重试</button>` : ''}${st.state === 'ready' ? `<button class="quiet small" data-act="dev-apply" data-sn="${esc(sn)}">立即切换</button>` : ''}</td>
+        <td class="small muted">${esc(humanDeviceReason(st.reason))}</td>
+        <td class="small">${st.state === 'pending' ? `<button class="quiet small" data-act="dev-online" data-sn="${esc(sn)}">上线并拉取</button>` : ''}${st.state === 'failed' ? `<button class="quiet small" data-act="dev-retry" data-sn="${esc(sn)}">重试</button>` : ''}${st.state === 'ready' ? `<button class="quiet small" data-act="dev-apply" data-sn="${esc(sn)}">立即切换</button>` : ''}${st.state === 'applied' ? `<button class="quiet small" data-act="dev-rollback" data-sn="${esc(sn)}">回滚</button>` : ''}</td>
       </tr>`;
     }).join('');
 
@@ -622,7 +805,7 @@
         <div><h2>${esc(r.id)}</h2><p class="muted small">${esc(r.type)} · ${esc(r.end)} / ${esc(r.model)} · ${esc(r.at || '')} · ${esc(r.by || 'lin')}</p></div>
         <div class="row">
           ${r.status === 'review' ? `<button data-act="approve" ${can('review') ? '' : 'disabled title="需要审核角色"'}>审核通过</button><button class="primary" disabled title="需审核通过">发布</button>` : ''}
-          ${r.status === 'approved' ? `<button class="primary" data-act="publish" ${can('publish') && !baselineStale ? '' : 'disabled title="' + (baselineStale ? '基线已更新，请先确认' : '需要发布角色') + '"'}>开始下发</button>` : ''}
+          ${r.status === 'approved' ? (r.packageId?`<button class="primary" data-act="deploy-package" data-package="${esc(r.packageId)}" ${can('publish')?'':'disabled title="需要发布角色"'}>下发</button>`:`<button class="primary" data-act="publish" ${can('publish') && !baselineStale ? '' : 'disabled title="' + (baselineStale ? '基线已更新，请先确认' : '需要发布角色') + '"'}>开始下发</button>`) : ''}
           ${r.status === 'rolling' ? `<button data-act="simulate-idle">模拟设备空闲窗口</button><button data-act="pause" ${can('publish') ? '' : 'disabled title="需要发布角色"'}>暂停</button>` : ''}
           ${r.status === 'completed' ? `<button data-act="fork-release" data-release="${esc(r.id)}">继续修改</button><button data-act="rollback" ${can('publish') ? '' : 'disabled title="需要发布角色"'}>回滚到 v${r.from}</button>` : ''}
           ${r.status === 'paused' ? `<button data-act="publish" ${can('publish') ? '' : 'disabled'}>继续</button><button data-act="rollback" ${can('publish') ? '' : 'disabled'}>回滚</button>` : ''}
@@ -635,6 +818,7 @@
         <div class="card"><span class="muted small">已生效</span><div class="number">${stats.applied}</div><span class="small muted">等待生效 ${stats.ready} · 失败 ${stats.failed}</span></div>
       </div>
       ${baselineStale ? `<div class="release-warn"><div><b>基线已更新</b><span>提交时基于 v${r.baseVersion}，当前 v${bundle().version}</span></div><button class="small" data-act="ack-baseline">确认继续</button></div>` : ''}
+       ${r.packageId?`<section class="package-release-audit"><h3>内容包操作记录</h3><div class="package-audit-row"><b>${r.savedAt?'保存版本':'历史提交'}</b><span>${esc(r.by||'当前用户')} · ${esc(r.savedAt||r.at||'')}</span><i>${esc(r.title||r.note||'内容包版本')}</i></div>${(r.reviewHistory||[]).map(h=>`<div class="package-audit-row"><b>${esc(h.result||'审核操作')}</b><span>${esc(h.actor||'操作人')} · ${esc(h.at||'')}</span><i>${esc(h.opinion||'—')}</i></div>`).join('')||'<p class="hint">保存和下发记录会显示在“操作记录”中。</p>'}</section>`:''}
       ${r.status === 'review' || r.status === 'approved' ? `<section class="release-sn">
         <div class="release-sn-head"><h3>下发设备</h3><span class="muted small" data-sn-count>${targets.length} 台 · 新增 ${newSn} · 复用 ${reuseSn}${unknownSn.length?' · '+unknownSn.length+' 个未登记':''}</span></div>
         <textarea rows="3" data-act="release-sn" placeholder="每行一个 SN，也可用逗号分隔；可直接粘贴代理商名单">${esc(targets.join('\n'))}</textarea>
@@ -646,6 +830,188 @@
         <thead><tr><th>设备</th><th>分组</th><th>软件版本</th><th>当前内容</th><th>目标</th><th>状态</th><th>进度</th><th>说明</th><th></th></tr></thead>
         <tbody>${rows || '<tr><td colspan="9" class="empty">尚未指定目标设备</td></tr>'}</tbody>
       </table></div>`;
+  }
+
+  function packageSourceBranch(end) {
+    if(end==='mobile')return D.branches.find(b=>b.line==='mobile'&&b.ends.includes(end))||null;
+    return D.branches.find(b=>b.id===state.branch&&b.ends.includes(end))||D.branches.find(b=>b.line==='robot'&&b.ends.includes(end))||null;
+  }
+  function packageSoftwareOptions(end) {
+    if(end==='mobile')return [{id:'4.6.2',name:'4.6.2',kind:'official',modelHint:'掌上高仙 App'}];
+    return (D.softwareBranches||[]).filter(v=>v.ends.includes(end));
+  }
+  function packageSoftwareOptionsHTML(end,selected='') {
+    const options=packageSoftwareOptions(end),official=options.filter(v=>v.kind==='official'),development=options.filter(v=>v.kind!=='official');
+    const option=v=>`<option value="${esc(v.id)}" ${v.id===selected?'selected':''}>${esc(v.name)}${v.modelHint&&v.modelHint!=='通用 / 待确认'?' · '+esc(v.modelHint):''}${v.kind==='development'?' · 开发分支':''}</option>`;
+    return `${official.length?`<optgroup label="正式 / 主干">${official.map(option).join('')}</optgroup>`:''}${development.length?`<optgroup label="开发 / 临时分支（下发前提示）">${development.map(option).join('')}</optgroup>`:''}`;
+  }
+  function openCreatePackage() {
+    const defaultLocales=(D.bundles['gmind|S']?.locales||['zh-Hans','en']).filter(id=>D.locales.some(l=>l.id===id));
+    const sourceBranch=packageSourceBranch('gmind'),defaultSoftwareVersion=packageSoftwareOptions('gmind').find(v=>v.id==='master')?.id||packageSoftwareOptions('gmind')[0]?.id||'';
+    const dup=store.packages.find(p=>p.end==='gmind'&&p.model==='S'&&(p.clientVersions||[]).includes(defaultSoftwareVersion)&&packageStatus(p)!=='completed');
+    openModal(`<h2>新建内容包</h2><p class="package-modal-intro">内容包会从所选范围当前生效内容复制，创建独立草稿；后续编辑不会改动软件主线。</p>
+      ${dup?`<div class="package-deploy-warning">同范围已有进行中的内容包「${esc(dup.name)}」（${PACKAGE_STATUS[packageStatus(dup)]}）。同时修改同一范围可能相互覆盖，建议先继续该包。</div>`:''}
+      <div class="package-form-grid"><label class="package-form-wide">内容包名称 <span class="required-mark">必填</span><input data-package-name maxlength="50" placeholder="例如：S 机型 · 年末活动内容"></label>
+      <label class="package-form-wide">用途 <span class="required-mark">必填</span><input data-package-purpose maxlength="100" placeholder="说明本次内容包的使用目的"></label>
+      <label>应用端<select data-package-end>${D.ends.map(e=>`<option value="${e.id}" ${e.id==='gmind'?'selected':''}>${esc(e.name)}</option>`).join('')}</select></label>
+      <label data-package-model-field>适用机型<select data-package-model>${D.models.map(m=>`<option value="${m}" ${m==='S'?'selected':''}>${esc(m)}</option>`).join('')}</select></label>
+      <label class="package-form-wide">机端版本号<select data-package-client-version>${packageSoftwareOptionsHTML('gmind',defaultSoftwareVersion)}</select><small>使用实际机端分支名；临时/功能分支下发前会再次提示。内容包自身版本另行递增。</small></label><input type="hidden" data-package-branch value="${esc(sourceBranch?.id||'release/2.8')}">
+      <fieldset class="package-form-wide package-language-field"><legend>包含语种</legend><div>${D.locales.map(l=>`<label><input type="checkbox" data-package-locale value="${l.id}" ${defaultLocales.includes(l.id)?'checked':''}><span>${esc(l.name)}</span></label>`).join('')}</div></fieldset></div>
+      <div class="package-source-note">${svg('layers')}<span><b>内容来源：所选范围当前生效内容</b><small>将复制 UI、素材引用、音频和已配套语种，作为内容包 v1；不复制未提交的主线草稿。当前内容基线：${esc(sourceBranch?.name||'默认基线')}。</small></span></div>
+      <p class="package-form-error" data-package-error role="alert"></p><div class="modal-actions"><button data-act="close">取消</button><button class="primary" data-act="create-package-confirm">创建并进入工作区</button></div>`, 'create-package-dialog');
+    modal.querySelector('[data-package-name]')?.focus();
+  }
+
+  function createPackageFromForm() {
+    const name=modal.querySelector('[data-package-name]')?.value.trim()||'';
+    const purpose=modal.querySelector('[data-package-purpose]')?.value.trim()||'';
+    const end=modal.querySelector('[data-package-end]')?.value||'gmind';
+    const model=end==='mobile'?'all':modal.querySelector('[data-package-model]')?.value||'S';
+    const sourceBranchId=modal.querySelector('[data-package-branch]')?.value;
+    const sourceBranch=D.branches.find(b=>b.id===sourceBranchId&&b.ends.includes(end));
+    const softwareVersionId=modal.querySelector('[data-package-client-version]')?.value||'';
+    const softwareVersion=end==='mobile'?{id:softwareVersionId,kind:'official'}:D.softwareBranches?.find(v=>v.id===softwareVersionId&&v.ends.includes(end));
+    const languages=[...modal.querySelectorAll('[data-package-locale]:checked')].map(input=>input.value);
+    const error=modal.querySelector('[data-package-error]');
+    if(!name||!purpose){if(error)error.textContent='请填写内容包名称和用途。';return;}
+    if(!sourceBranch||!softwareVersion){if(error)error.textContent='请选择适用于当前应用端的软件分支/版本。';return;}
+    if(!languages.length){if(error)error.textContent='至少选择一种语种。';return;}
+    const pkg={id:'PKG-'+new Date().toISOString().slice(0,10).replace(/-/g,'')+'-'+String(Date.now()).slice(-5),name,purpose,end,model,branch:sourceBranch.id,sourceBranch:sourceBranch.id,clientVersions:[softwareVersion.id],softwareBranchKind:softwareVersion.kind||'official',softwareBranchModelHint:softwareVersion.modelHint||'',languages,status:'draft',version:1,baseClientVersion:softwareVersion.id,scopeKey:null,initialized:false,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),createdBy:'当前用户'};
+    pkg.scopeKey=packageScopeKey(pkg);
+    store.packages.unshift(pkg);
+    store.packageAudit.unshift({packageId:pkg.id,at:pkg.createdAt,actor:pkg.createdBy,action:'创建内容包',detail:`适配分支 ${softwareVersion.id}；从 ${sourceBranch.name} 当前生效内容复制`,result:'成功'});
+    state.packageId=pkg.id;state.end=end;state.model=model==='all'?'S':model;state.branch=sourceBranch.id;
+    ensurePackageScope(pkg);
+    state.locale=languages.includes(state.locale)?state.locale:languages[0];
+    state.view='editor';state.page=(NATIVE?.PAGE_IDS[end]?.[0]||pageDefs(end,state.model).find(p=>p.templateId)?.id||pageDefs(end,state.model)[0]?.id||state.page);state.slot=null;state.dockSelectedAsset=null;
+    closeModal();restorePage();location.hash='editor';syncUrl();render();toast('内容包已创建，已从当前生效内容复制');
+  }
+
+  function enterPackage(id) {
+    const pkg=store.packages.find(p=>p.id===id);if(!pkg)return toast('内容包不存在或已删除');
+    state.packageId=pkg.id;state.end=pkg.end;state.model=pkg.end==='mobile'?'S':pkg.model;state.branch=pkg.branch;
+    ensurePackageScope(pkg);
+    state.locale=(pkg.languages||[]).includes(state.locale)?state.locale:(pkg.languages||[])[0]||'zh-Hans';
+    state.view='editor';state.slot=null;state.dockSelectedAsset=null;state.page=NATIVE?.PAGE_IDS[state.end]?.[0]||pageDefs(state.end,state.model).find(p=>p.templateId)?.id||state.page;
+    normalizeVersionContext();restorePage();location.hash='editor';syncUrl();render();
+  }
+
+  function packageRelease(pkg,status) {
+    return store.releases.filter(r=>r.packageId===pkg?.id&&(!status||r.status===status)).slice(-1)[0]||null;
+  }
+  function packageDisplayVersion(pkg) {
+    const status=packageStatus(pkg),release=packageRelease(pkg);
+    return status==='pending'&&release&&release.status!=='completed'?release.to:(pkg.version||1);
+  }
+  function openPackageLifecycle(id,tab='releases') {
+    const pkg=store.packages.find(p=>p.id===id);if(!pkg)return toast('内容包不存在或已删除');
+    state.packageId=pkg.id;state.end=pkg.end;state.model=pkg.end==='mobile'?'S':pkg.model;state.branch=pkg.branch;ensurePackageScope(pkg);
+    state.locale=(pkg.languages||[]).includes(state.locale)?state.locale:(pkg.languages||[])[0]||'zh-Hans';
+    state.view='publish';state.publishTab=tab;state.releaseId=packageRelease(pkg)?.id||null;location.hash='publish';syncUrl();render();
+  }
+  function parseSnList(text) {
+    return [...new Set(String(text||'').split(/[\s,，;；]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))];
+  }
+  function packageDeployTargets(pkg,scope) {
+    if(!pkg)return [];
+    const devices=store.devices.filter(d=>d.model===pkg.model);
+    return scope==='all'?devices.map(d=>d.sn):devices.filter(d=>d.group==='测试组').map(d=>d.sn);
+  }
+  function openPackageDeploy(id) {
+    const pkg=store.packages.find(p=>p.id===id),release=packageRelease(pkg,'approved')||packageRelease(pkg,'review')||packageRelease(pkg,'failed')||packageRelease(pkg,'paused');
+    if(!pkg||packageStatus(pkg)!=='pending'||!release)return toast('请先保存内容包，再进行下发');
+    if(!can('publish'))return toast('当前角色没有下发权限');
+    const testTargets=pkg.end==='mobile'?[]:packageDeployTargets(pkg,'test'),allTargets=pkg.end==='mobile'?[]:packageDeployTargets(pkg,'all');
+    const defaultScope=testTargets.length?'test':'all',appBlocked=pkg.end==='mobile',isDevelopment=pkg.softwareBranchKind==='development'||(pkg.clientVersions||[]).some(id=>D.softwareBranches?.find(v=>v.id===id)?.kind==='development');
+    state.pendingPackageDeploy={packageId:pkg.id,releaseId:release.id};
+    openModal(`<h2>下发内容包</h2><p class="package-deploy-intro">确认将 <b>${esc(pkg.name)}</b> 的内容包 v${release.to} 下发到适配范围。</p>
+      <div class="package-deploy-summary"><span>机端版本号</span><b>${(pkg.clientVersions||[]).map(esc).join('、')||'待配置'}${pkg.softwareBranchKind==='development'?' · 开发分支':''}</b><span>应用端 / 机型</span><b>${esc(packageEndName(pkg.end))} · ${esc(packageModelName(pkg))}</b><span>内容包版本</span><b>v${release.to}</b></div>
+      ${isDevelopment?`<div class="package-deploy-warning">所选为开发 / 临时分支：${(pkg.clientVersions||[]).map(esc).join('、')}。该分支仍可下发，请确认目标为验证设备。</div>`:''}
+      ${appBlocked?`<div class="package-deploy-blocked">掌上高仙 App 分发接口尚未接入，暂不能模拟下发；内容包状态与版本记录仍会保留。</div>`:`<label class="package-deploy-scope-label">下发目标<select data-deploy-scope><option value="${defaultScope}">${defaultScope==='test'?'测试组':'全部适配机型设备'}（${(defaultScope==='test'?testTargets:allTargets).length} 台）</option>${defaultScope==='test'&&allTargets.length?`<option value="all">全部适配机型设备（${allTargets.length} 台）</option>`:''}${defaultScope==='all'&&testTargets.length?`<option value="test">仅测试组（${testTargets.length} 台）</option>`:''}<option value="sn">指定设备（填写 SN）</option></select></label>
+      <div class="package-deploy-sn" data-deploy-sn-wrap hidden><textarea data-deploy-sn rows="3" placeholder="每行一个 SN，可粘贴代理商名单；也支持逗号分隔">${esc((store.lastDeploySn||[]).join('\n'))}</textarea><small>只下发给名单内的设备；未登记的 SN 会标黄但仍会下发。</small></div>
+      <p class="package-deploy-count">本次将选择 <b data-deploy-target-count>${(defaultScope==='test'?testTargets:allTargets).length}</b> 台设备。确认后进入本地下发模拟，不会连接真实设备。</p>`}
+      <p class="package-form-error" data-deploy-error role="alert"></p><div class="modal-actions"><button data-act="close">取消</button><button class="primary" data-act="confirm-package-deploy" ${appBlocked||!(defaultScope==='test'?testTargets:allTargets).length?'disabled':''}>确认并模拟下发</button></div>`, 'package-deploy-dialog');
+  }
+
+  const DEMO_LEXICON_ENTRIES=[
+    {id:'robot.start',zh:'开始任务',version:12,sourceEnds:['gmind','mobile'],scope:'Gmind / App',texts:{'en':'Start task','ja':'タスクを開始','ko':'작업 시작','de':'Aufgabe starten','fr':'Démarrer la tâche','es':'Iniciar tarea','ar':'ابدأ المهمة'},references:['Gmind · 主页 / 任务入口','掌上高仙 · 新手引导','机器人音频 · task start']},
+    {id:'robot.pause',zh:'暂停任务',version:8,sourceEnds:['gmind','deploy','mobile'],scope:'机器人通用 / App',texts:{'en':'Pause task','ja':'タスクを一時停止','ko':'작업 일시 중지','de':'Aufgabe pausieren','fr':'Mettre la tâche en pause','es':'Pausar tarea','ar':'إيقاف المهمة مؤقتًا'},references:['Gmind · 任务控制','高仙部署工具 · 手动操作','机器人音频 · task pause']},
+    {id:'clean.mode',zh:'清洁模式',version:6,sourceEnds:['gmind','mobile'],scope:'Gmind / App',texts:{'en':'Cleaning mode','ja':'清掃モード','ko':'청소 모드','de':'Reinigungsmodus','fr':'Mode de nettoyage','es':'Modo de limpieza'},references:['Gmind · 清洁模式','掌上高仙 · 清洁报告']},
+    {id:'robot.return',zh:'返回充电',version:4,sourceEnds:['gmind','deploy'],scope:'机器人通用',texts:{'en':'Return to charge','ja':'充電に戻る','de':'Zum Laden zurückkehren'},references:['Gmind · 回充状态','部署工具 · 维护提示']},
+    {id:'cleaning.old_start',zh:'启动清洁（旧译）',version:2,sourceEnds:['gmind'],scope:'旧版 Gmind',texts:{'en':'Start cleaning'},references:[]}
+  ];
+  const DEMO_GLOBAL_KNOWLEDGE=[
+    {id:'DOC-GM-001',title:'Gmind 操作与维护指南',sub:'PDF · 产品支持',version:5,sourceEnds:['gmind'],scope:'简体中文 / English',locales:['zh-Hans','en'],usageCount:7,references:['Gmind · 帮助中心','Gmind · 维护保养']},
+    {id:'DOC-DEP-014',title:'部署工具快速入门',sub:'知识文档 · 部署团队',version:3,sourceEnds:['deploy'],scope:'简体中文 / English',locales:['zh-Hans','en'],usageCount:4,references:['高仙部署工具 · 新手指引']},
+    {id:'DOC-APP-021',title:'掌上高仙用户帮助',sub:'知识文档 · App 团队',version:2,sourceEnds:['mobile'],scope:'简体中文 / English',locales:['zh-Hans','en'],usageCount:3,references:['掌上高仙 · 我的 / 帮助']},
+    {id:'DOC-OLD-003',title:'旧版设备操作手册',sub:'历史文档 · 已被新版替代',version:1,sourceEnds:['shared'],scope:'简体中文',locales:['zh-Hans'],usageCount:0,references:[]}
+  ];
+  function currentGlobalAudioItem(soundId) {
+    const base=D.audio.find(a=>a.id===soundId);if(!base)return null;
+    const override=store.globalAudioOverrides?.[soundId]||{};
+    return {...clone(base),...clone(override),text:{...base.text,...(override.text||{})},audio:{...base.audio,...(override.audio||{})}};
+  }
+  function buildPackageAudioSnapshot(pkg) {
+    const ids=D.branchAudio?.[pkg.branch]||[];
+    return Object.fromEntries(D.audio.filter(a=>ids.includes(a.id)&&(pkg.end==='mobile'||a.models.includes(pkg.model))).map(a=>{const item=currentGlobalAudioItem(a.id);return [a.id,{text:clone(item.text||{}),audio:clone(item.audio||{}),textVersion:item.textVersion||1,audioVersion:item.audioVersion||1}];}));
+  }
+  function ensurePackageAudioSnapshot(pkg) {
+    const key=pkg.scopeKey||packageScopeKey(pkg);store.packageAudioSnapshots=store.packageAudioSnapshots||{};store.packageAudioBase=store.packageAudioBase||{};store.packageAudioDirty=store.packageAudioDirty||{};
+    if(!store.packageAudioSnapshots[key]){store.packageAudioSnapshots[key]=buildPackageAudioSnapshot(pkg);store.packageAudioBase[key]=clone(store.packageAudioSnapshots[key]);store.packageAudioDirty[key]=false;save();}
+    if(!store.packageAudioBase[key])store.packageAudioBase[key]=clone(store.packageAudioSnapshots[key]);
+    return store.packageAudioSnapshots[key];
+  }
+  function packageAudioSyncChanges(pkg) {
+    const key=pkg.scopeKey||packageScopeKey(pkg),snapshot=ensurePackageAudioSnapshot(pkg),latest=buildPackageAudioSnapshot(pkg);let count=0;
+    const locales=pkg.languages||D.locales.map(l=>l.id);
+    Object.keys(latest).forEach(id=>{const before=snapshot[id]||{};locales.forEach(locale=>{if((before.text?.[locale]||'')!==(latest[id].text?.[locale]||'')||!!before.audio?.[locale]!==!!latest[id].audio?.[locale])count++;});});
+    return {key,snapshot,latest,count};
+  }
+  function syncPackageAudio(pkg) {
+    const {key,latest,count}=packageAudioSyncChanges(pkg);if(!count)return toast('本包音频已与全局版本同步');
+    if(!store.packageAudioDirty[key])store.packageAudioBase[key]=clone(store.packageAudioSnapshots[key]||{});
+    store.packageAudioSnapshots[key]=clone(latest);store.packageAudioDirty[key]=true;
+    store.packageAudit.unshift({packageId:pkg.id,actor:'当前用户',at:new Date().toISOString(),action:'同步全局音频',detail:`更新 ${count} 项多语言音频文案/资源状态`,result:'未保存'});
+    save();render();toast('已同步全局音频到内容包草稿；保存后可下发');
+  }
+  function ensurePackageLexiconSnapshot(pkg) {
+    store.packageLexiconSnapshots=store.packageLexiconSnapshots||{};store.packageLexiconBase=store.packageLexiconBase||{};store.packageLexiconDirty=store.packageLexiconDirty||{};
+    const key=pkg.scopeKey||packageScopeKey(pkg),existing=store.packageLexiconSnapshots[key];
+    if(!existing||existing.schema!==2){const next=buildPackageLexiconSnapshot(pkg);if(existing?.translations)Object.entries(existing.translations).forEach(([id,values])=>{next.translations[id]={...(next.translations[id]||{}),...(values||{})};});store.packageLexiconSnapshots[key]=next;store.packageLexiconBase[key]=clone(next);store.packageLexiconDirty[key]=false;save();}
+    if(!store.packageLexiconBase[key])store.packageLexiconBase[key]=clone(store.packageLexiconSnapshots[key]);
+    return store.packageLexiconSnapshots[key];
+  }
+  function buildPackageLexiconSnapshot(pkg) {
+    const locales=pkg.languages||['zh-Hans','en'],translations={},versions=[];
+    DEMO_LEXICON_ENTRIES.forEach(entry=>{const override=store.globalLexiconOverrides?.[entry.id]||{};translations[entry.id]={};locales.forEach(locale=>{if(locale==='zh-Hans')translations[entry.id][locale]=entry.zh;else translations[entry.id][locale]=override[locale]!==undefined?override[locale]:(entry.texts[locale]||'');});versions.push(Number(store.globalCatalogMeta?.[globalMetaKey('lexicon',entry.id)]?.version||entry.version||1));});
+    return {schema:2,globalVersion:versions.length?Math.max(...versions):1,translations,versions:Object.fromEntries(DEMO_LEXICON_ENTRIES.map(entry=>[entry.id,Number(store.globalCatalogMeta?.[globalMetaKey('lexicon',entry.id)]?.version||entry.version||1)])),at:new Date().toISOString()};
+  }
+  function packageLexiconSyncChanges(pkg) {
+    const key=pkg.scopeKey||packageScopeKey(pkg),snapshot=ensurePackageLexiconSnapshot(pkg),latest=buildPackageLexiconSnapshot(pkg);let count=0;
+    DEMO_LEXICON_ENTRIES.forEach(entry=>{if(snapshot.versions?.[entry.id]!==latest.versions?.[entry.id])count++;(pkg.languages||['zh-Hans','en']).forEach(locale=>{if((snapshot.translations?.[entry.id]?.[locale]||'')!==(latest.translations?.[entry.id]?.[locale]||''))count++;});});
+    return {key,snapshot,latest,count};
+  }
+  function syncPackageLexicon(pkg) {
+    const {key,snapshot,latest,count}=packageLexiconSyncChanges(pkg);if(!count)return toast('本包词库已与全局译文同步');
+    if(!store.packageLexiconDirty[key])store.packageLexiconBase[key]=clone(snapshot);
+    store.packageLexiconSnapshots[key]=clone(latest);store.packageLexiconDirty[key]=true;
+    store.packageAudit.unshift({packageId:pkg.id,actor:'当前用户',at:new Date().toISOString(),action:'同步全局词库',detail:`同步 ${count} 项多语言词条`,result:'未保存'});
+    save();render();toast('已同步全局词库到内容包草稿；保存后可下发');
+  }
+  function packageLexiconText(pkg,entry,locale) {
+    if(locale==='zh-Hans')return entry.zh;
+    const snapshot=ensurePackageLexiconSnapshot(pkg),override=snapshot.translations?.[entry.id]?.[locale];
+    return override!==undefined?override:'';
+  }
+  function packageLexiconView() {
+    const pkg=activePackage(),entries=DEMO_LEXICON_ENTRIES.filter(row=>store.globalCatalogMeta?.[globalMetaKey('lexicon',row.id)]?.status!=='deprecated'),locales=pkg?.languages||['zh-Hans','en'];
+    const snapshot=ensurePackageLexiconSnapshot(pkg),sync=packageLexiconSyncChanges(pkg),total=entries.length*locales.length,filled=entries.reduce((sum,row)=>sum+locales.filter(l=>!!packageLexiconText(pkg,row,l).trim()).length,0);
+    return `<div class="package-subpage"><header><div><span class="entry-eyebrow">PACKAGE DICTIONARY</span><h1>词库</h1><p>随当前内容包启用语种打包；可查看各语言文案和缺译，使用全局词库快照 v${snapshot.globalVersion}。</p></div><span class="tag gray">内容包 v${packageDisplayVersion(pkg)}</span></header><section class="package-subpage-panel"><div class="package-subpage-heading"><div><h2>本包词条与语言覆盖</h2><span>${entries.length} 个词条 · ${locales.length} 种语种 · 覆盖 ${total?Math.round(filled/total*100):0}%</span></div><button class="package-sync-button" data-act="sync-package-lexicon" ${sync.count?'':'disabled'}>${store.packageLexiconDirty[pkg.scopeKey]?'已同步 · 待保存':sync.count?`同步全局更新 · ${sync.count}`:'已是最新'}</button></div><div class="table-wrap"><table><thead><tr><th>词条 ID</th><th>简体中文</th>${locales.filter(l=>l!=='zh-Hans').map(l=>`<th>${esc(localeName(l))}</th>`).join('')}<th>词条版本</th></tr></thead><tbody>${entries.map(row=>`<tr><td class="mono">${esc(row.id)}</td><td><b>${esc(packageLexiconText(pkg,row,'zh-Hans'))}</b></td>${locales.filter(l=>l!=='zh-Hans').map(l=>`<td>${packageLexiconText(pkg,row,l)?esc(packageLexiconText(pkg,row,l)):'<span class="locale-missing">缺译</span>'}</td>`).join('')}<td><span class="global-version-tag">v${snapshot.versions?.[row.id]||row.version}</span></td></tr>`).join('')}</tbody></table></div></section><div class="package-info-callout">${svg('globe')}<span>内容包固定自己的词库译文快照。修改全局词库不会静默改写已创建的内容包；点击“同步全局更新”后保存，才会纳入新的包版本。</span></div></div>`;
+  }
+
+  function packageKnowledgeView() {
+    const pkg=activePackage(),docs=DEMO_GLOBAL_KNOWLEDGE.filter(doc=>(doc.sourceEnds.includes(pkg?.end)||doc.sourceEnds.includes('shared'))&&doc.locales.some(locale=>pkg?.languages?.includes(locale))&&store.globalCatalogMeta?.[globalMetaKey('knowledge',doc.id)]?.status!=='deprecated');
+    return `<div class="package-subpage"><header><div><span class="entry-eyebrow">PACKAGE KNOWLEDGE</span><h1>知识文档</h1><p>按内容包启用语种选取全局文档快照，并随包版本一起保存。</p></div><button class="quiet" disabled title="原型暂不支持新增知识文档">添加文档（未接入）</button></header><section class="knowledge-card-grid">${docs.map(doc=>`<article><span class="knowledge-icon">${svg('layers')}</span><div><small>${esc(doc.id)} · v${doc.version}</small><h2>${esc(doc.title)}</h2><p>${esc(doc.sub)} · ${esc(doc.scope)}</p></div><footer><span>${esc(packageEndName(doc.sourceEnds[0]))}</span><b>随内容包 v${packageDisplayVersion(pkg)}</b></footer></article>`).join('')||'<div class="empty">当前端和语种下没有可用知识文档。</div>'}</section><div class="package-info-callout">${svg('eye')}<span>以上为全局知识文档示例；正式接入后可查看文档版本、语种覆盖、引用位置和授权状态。</span></div></div>`;
   }
 
   function preflightHTML(r, stats) {
@@ -672,54 +1038,130 @@
   const compatible = d => d && d.client >= '2.8.0' && (d.caps || []).includes('text.autoshrink');
 
 
-  /* ---------------- 视图：内容包总览 ---------------- */
+  /* ---------------- 视图：内容包列表 ---------------- */
   function viewOverview() {
-    const mobile=state.end==='mobile',line=mobile?'mobile':'robot',query=(state.versionQuery||'').trim().toLowerCase(),status=state.versionStatus||'all';
-    const source=D.branches.filter(b=>b.line===line);
-    const versions=source.filter(b=>{
-      const stateName=b.client&&b.released?'released':'pending';
-      return (status==='all'||stateName===status)&&(!query||[b.name,b.client,b.build,b.note].some(x=>String(x||'').toLowerCase().includes(query)));
-    }).sort((a,b)=>String(b.released||b.build||'').localeCompare(String(a.released||a.build||'')));
-    const pageSize=8,totalPages=Math.max(1,Math.ceil(versions.length/pageSize));
-    state.versionPage=Math.max(1,Math.min(state.versionPage||1,totalPages));
-    const pageItems=versions.slice((state.versionPage-1)*pageSize,state.versionPage*pageSize);
-    const drafts=Object.values(store.drafts||{}).filter(d=>d.status==='draft').length;
-    const awaiting=store.releases.filter(r=>['review','approved','rolling'].includes(r.status)).length;
-    const currentLine=mobile?'掌上高仙 App':'机器人软件版本';
-    const statusOptions = [['all','全部'],['released','已发布'],['pending','待确认']];
-    return `<div class="content entry-page">
-      <header class="entry-head">
-        <div><h1>内容工作台</h1><p>选择应用端与机型，进入对应版本工作区。草稿按机型隔离，发布时再指定设备。</p></div>
-        <div class="entry-links">
-          <button data-act="view" data-view="drafts"><span>草稿箱</span><b>${drafts}</b></button>
-          <button data-act="view" data-view="publish"><span>发布中心</span><b>${awaiting}</b></button>
-        </div>
-      </header>
-      <div class="levels">
-        <section class="level">
-          <h3><span class="step-index">01</span> 应用端</h3>
-          <div class="end-row-list">${D.ends.map(e => `<button class="end-row" data-act="entry-end" data-end="${e.id}" aria-pressed="${state.end===e.id}">${svg(e.id==='mobile'?'phone':'device')}<span><b>${esc(e.name)}</b><small>${e.id==='gmind'?'机器人本体屏':e.id==='deploy'?'机器人部署与维护':'移动端产品服务'}</small></span><i>${state.end===e.id?'✓':''}</i></button>`).join('')}</div>
-        </section>
-        <section class="level">
-          <h3><span class="step-index">02</span> 机器人机型</h3>
-          ${mobile ? `<p class="app-scope-note">掌上高仙按 App 客户端版本管理，不区分机器人型号。</p>` : `<div class="model-grid">${D.models.map(m=>`<button data-act="select-model" data-model="${m}" aria-pressed="${state.model===m}" class="${state.model===m?'primary':''}">${m}</button>`).join('')}</div>`}
-        </section>
-        <section class="level">
-          <div class="level-head"><h3><span class="step-index">03</span> 版本 <span class="hcount">${versions.length}</span></h3><div class="row"><input class="search" data-act="version-search" aria-label="搜索版本" placeholder="搜索版本号" value="${esc(state.versionQuery||'')}"><select data-version-status aria-label="版本状态">${statusOptions.map(([id,label])=>`<option value="${id}" ${status===id?'selected':''}>${label}</option>`).join('')}</select></div></div>
-          <div class="version-table">
-            <div class="version-table-head"><span>版本</span><span>客户端</span><span>发布日期</span><span>内容范围</span><span></span></div>
-            ${pageItems.map(b=>`<button class="version-row" data-act="entry-version" data-branch="${b.id}">
-              <b>${esc(b.name)}</b>
-              <span class="mono">v${esc(b.client)}</span>
-              <span>${esc(b.released||'待确认')}</span>
-              <span class="muted">UI · 素材${mobile?'':' · 音频'}</span>
-              <strong>进入工作区 →</strong>
-            </button>`).join('') || '<p class="empty">没有匹配的版本</p>'}
-          </div>
-          <div class="entry-pager"><button data-act="version-page" data-page="${state.versionPage-1}" ${state.versionPage<=1?'disabled':''}>上一页</button><span>第 ${state.versionPage} / ${totalPages} 页</span><button data-act="version-page" data-page="${state.versionPage+1}" ${state.versionPage>=totalPages?'disabled':''}>下一页</button></div>
-        </section>
-      </div>
+    const query=(state.packageQuery||'').trim().toLowerCase(),endFilter=state.packageEndFilter||'all',statusFilter=state.packageStatusFilter||'all';
+    const packages=(store.packages||[]).filter(pkg=>{
+      const status=packageStatus(pkg);
+      return (endFilter==='all'||pkg.end===endFilter)&&(statusFilter==='all'||status===statusFilter)&&(!query||[pkg.name,pkg.purpose,pkg.id,packageEndName(pkg.end),packageModelName(pkg),(pkg.clientVersions||[]).join(' '),(pkg.languages||[]).join(' ')].some(v=>String(v||'').toLowerCase().includes(query)));
+    }).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
+    const pageSize=8,totalPages=Math.max(1,Math.ceil(packages.length/pageSize));
+    state.packagePage=Math.max(1,Math.min(state.packagePage||1,totalPages));
+    const pageItems=packages.slice((state.packagePage-1)*pageSize,state.packagePage*pageSize);
+    const counts={all:(store.packages||[]).length,draft:store.packages.filter(p=>packageStatus(p)==='draft').length,pending:store.packages.filter(p=>packageStatus(p)==='pending').length,completed:store.packages.filter(p=>packageStatus(p)==='completed').length};
+    return `<div class="content package-list-page">
+      <header class="package-list-heading"><div><div class="entry-eyebrow">CONTENT PACKAGES</div><h1>内容包</h1><p>按内容目的组织 UI、素材、音频、词库与知识文档；每个内容包独立编辑、保存和下发。</p></div><button class="primary create-package-button" data-act="create-package">${svg('plus')} 新建内容包</button></header>
+      <section class="package-summary" aria-label="内容包状态汇总"><div><span>全部内容包</span><b>${counts.all}</b></div><div><span>编辑</span><b>${counts.draft}</b></div><div><span>待下发</span><b>${counts.pending}</b></div><div><span>已完成</span><b>${counts.completed}</b></div></section>
+      <section class="package-list-panel"><div class="package-list-toolbar"><div><h2>内容包列表</h2><span>${packages.length} 个结果</span></div><div class="package-list-filters"><input class="search" data-act="package-search" aria-label="搜索内容包" placeholder="搜索名称、用途或机型" value="${esc(state.packageQuery||'')}"><select data-package-end aria-label="按应用端筛选"><option value="all" ${endFilter==='all'?'selected':''}>全部应用端</option>${D.ends.map(e=>`<option value="${e.id}" ${endFilter===e.id?'selected':''}>${esc(e.name)}</option>`).join('')}</select><select data-package-status aria-label="按状态筛选"><option value="all" ${statusFilter==='all'?'selected':''}>全部状态</option><option value="draft" ${statusFilter==='draft'?'selected':''}>编辑</option><option value="pending" ${statusFilter==='pending'?'selected':''}>待下发</option><option value="completed" ${statusFilter==='completed'?'selected':''}>已完成</option></select></div></div>
+        <div class="package-table-wrap"><table class="package-table"><thead><tr><th>内容包</th><th>应用范围</th><th>机端版本号</th><th>语种</th><th>内容版本</th><th>状态</th><th>最近更新</th><th></th></tr></thead><tbody>${pageItems.map(pkg=>{
+          const status=packageStatus(pkg),softwareBranch=D.softwareBranches?.find(v=>(pkg.clientVersions||[]).includes(v.id)),branchLabel=softwareBranch?.kind==='development'?'开发分支':softwareBranch?.kind==='official'?'正式 / 主干':pkg.end==='mobile'?'App 版本':'客户端版本',modelHint=softwareBranch?.modelHint&&softwareBranch.modelHint!=='通用 / 待确认'?softwareBranch.modelHint:pkg.softwareBranchModelHint,updated=pkg.updatedAt?new Date(pkg.updatedAt).toLocaleDateString('zh-CN'):'—';
+          const release=packageRelease(pkg),inFlight=release?.status==='rolling';
+          const action=status==='draft'?['继续编辑','enter-package']:status==='pending'&&inFlight?['查看进度','package-approval']:status==='pending'&&pkg.end==='mobile'?['App 分发未接入','package-approval']:status==='pending'?['下发','deploy-package']:['查看内容','enter-package'];
+          const contentVersion=status==='pending'&&release?release.to:(pkg.version||1);
+          return `<tr><td><div class="package-name-cell"><button class="package-name-link" data-act="enter-package" data-package="${esc(pkg.id)}" aria-label="打开内容包：${esc(pkg.name)}"><b>${esc(pkg.name)}</b></button><small>${esc(pkg.purpose||'未填写用途')} · ${esc(pkg.id)}${store.packageLexiconDirty?.[pkg.scopeKey]?' · <i class="pkg-sync-flag">词库待同步</i>':''}${store.packageAudioDirty?.[pkg.scopeKey]?' · <i class="pkg-sync-flag">音频待同步</i>':''}</small></div></td><td><b>${esc(packageEndName(pkg.end))}</b><small>${esc(packageModelName(pkg))}</small></td><td><span class="package-client-version">${(pkg.clientVersions||[]).map(esc).join('、')||'待配置'}</span><small>${esc(branchLabel)}${modelHint?' · '+esc(modelHint):''}</small></td><td><span class="package-languages">${(pkg.languages||[]).slice(0,3).map(l=>`<i>${esc(localeName(l))}</i>`).join('')}${(pkg.languages||[]).length>3?`<i>+${pkg.languages.length-3}</i>`:''}</span></td><td><span class="package-version">${status==='pending'&&release&&release.status!=='completed'?`v${release.from} → v${release.to}`:`v${contentVersion}`}</span></td><td><span class="package-status ${status}">${PACKAGE_STATUS[status]||status}</span></td><td>${esc(updated)}<small>${esc(pkg.updatedBy||pkg.createdBy||'—')}</small></td><td><button class="package-open-button ${status==='draft'||(status==='pending'&&pkg.end!=='mobile'&&!inFlight)?'primary':''}" data-act="${action[1]}" data-package="${esc(pkg.id)}">${action[0]} ${svg('arrow')}</button></td></tr>`;
+        }).join('')||`<tr><td colspan="8"><div class="package-empty">${query||endFilter!=='all'||statusFilter!=='all'?'没有符合条件的内容包，调整筛选条件再试试。':'还没有内容包。新建后会从所选范围当前生效内容复制，并进入独立工作区。'}${!packages.length&&!query&&endFilter==='all'&&statusFilter==='all'?'<button class="primary" data-act="create-package">新建第一个内容包</button>':''}</div></td></tr>`}</tbody></table></div>
+        <footer class="package-pagination"><span>显示 ${packages.length?((state.packagePage-1)*pageSize+1):0}–${Math.min(state.packagePage*pageSize,packages.length)} 条，共 ${packages.length} 个内容包</span><div><button data-act="package-page" data-page="${state.packagePage-1}" ${state.packagePage<=1?'disabled':''}>上一页</button><span>第 ${state.packagePage} / ${totalPages} 页</span><button data-act="package-page" data-page="${state.packagePage+1}" ${state.packagePage>=totalPages?'disabled':''}>下一页</button></div></footer>
+      </section><p class="package-list-footnote">内容包版本与客户端软件版本分开管理。掌上高仙使用独立 App 版本线，不按机器人型号拆分。</p>
     </div>`;
+  }
+  const globalEndLabel=id=>id==='shared'?'公共资源':packageEndName(id);
+  const globalMetaKey=(kind,id)=>`${kind}:${id}`;
+  function globalAssetReferences(assetId) {
+    const refs=new Map();
+    D.templates.forEach(t=>t.slots.forEach(slot=>{if(slot.asset===assetId)refs.set(`${t.end}|${t.id}|${slot.id}`,`${packageEndName(t.end)} · ${t.name} / ${slot.label}`);}));
+    ['content','edits'].forEach(field=>Object.entries(store[field]||{}).forEach(([scope,pages])=>Object.entries(pages||{}).forEach(([page,slots])=>Object.entries(slots||{}).forEach(([slot,value])=>{if(value?.asset===assetId){const end=scope.split('|').at(-2)||'shared',tpl=template(page),label=tpl?.slots.find(s=>s.id===slot)?.label||slot;refs.set(`${scope}|${page}|${slot}`,`${packageEndName(end)} · ${tpl?.name||page} / ${label}`);}}))));
+    return [...refs.values()];
+  }
+  function globalAssetSources(asset) {
+    const ends=new Set();
+    if(asset.end&&D.ends.some(e=>e.id===asset.end))ends.add(asset.end);
+    if(asset.sourceEnds)(asset.sourceEnds||[]).forEach(x=>{if(D.ends.some(e=>e.id===x))ends.add(x);});
+    if(asset.scope){const parts=asset.scope.split('|');if(D.ends.some(e=>e.id===parts[1]))ends.add(parts[1]);}
+    D.templates.forEach(t=>t.slots.forEach(s=>{if(s.asset===asset.id)ends.add(t.end);}));
+    if(asset.nativeCaseOnly){if(asset.id.endsWith('_gmind'))ends.add('gmind');if(asset.id.endsWith('_deploy'))ends.add('deploy');}
+    return ends.size?[...ends]:['shared'];
+  }
+  function globalCatalogRows(kind) {
+    if(kind==='assets'){
+      const byId=new Map();[...(D.assets||[]),...(D.nativeDemoAssets||[]),...(store.custom||[])].forEach(a=>{if(!byId.has(a.id)||a.custom)byId.set(a.id,a);});
+      return [...byId.values()].map(a=>{const refs=globalAssetReferences(a.id),meta=store.globalCatalogMeta[globalMetaKey(kind,a.id)]||{};return {id:a.id,title:assetLabel(a)||a.name,sub:`${kindName(a.kind)} · ${a.bytes?Math.ceil(a.bytes/1024)+' KB':a.nativeCaseOnly?'原型示例':'内置资源'} · ${meta.owner||a.owner||'资产管理员'}`,version:meta.version||a.version||1,sourceEnds:globalAssetSources(a),scope:(assetModels(a).join(' / ')||a.model||'通用'),usageCount:refs.length,references:refs,status:meta.status||(refs.length?'in_use':'deprecated')};});
+    }
+    if(kind==='lexicon'){
+      return DEMO_LEXICON_ENTRIES.map(entry=>{const meta=store.globalCatalogMeta[globalMetaKey(kind,entry.id)]||{},translations={...entry.texts,...(store.globalLexiconOverrides?.[entry.id]||{})},languageRows=D.locales.map(locale=>{const text=locale.id==='zh-Hans'?entry.zh:(translations[locale.id]||'');return {id:locale.id,name:locale.name,short:locale.short,hasText:!!text,text};});return {id:entry.id,title:entry.zh,sub:`术语 · ${meta.owner||'本地化团队'}`,version:meta.version||entry.version,sourceEnds:entry.sourceEnds,scope:entry.scope,languageRows,translations,usageCount:entry.references.length,references:entry.references,status:meta.status||(entry.references.length?'in_use':'deprecated')};});
+    }
+    if(kind==='audio')return D.audio.map(a=>{const item=currentGlobalAudioItem(a.id),refs=(D.branchAudio?Object.entries(D.branchAudio).filter(([,ids])=>ids.includes(a.id)).map(([branch])=>`${D.branches.find(b=>b.id===branch)?.name||branch} · ${a.scene}`):[]),meta=store.globalCatalogMeta[globalMetaKey(kind,a.id)]||{},languageRows=D.locales.map(locale=>({id:locale.id,name:locale.name,short:locale.short,hasText:!!String(item.text?.[locale.id]||'').trim(),hasAudio:!!item.audio?.[locale.id],text:item.text?.[locale.id]||''}));return {id:a.id,title:a.name,sub:`Sound ID ${a.id} · ${a.scene}`,version:`文案 v${item.textVersion||1} / 音频 v${item.audioVersion||1}`,sourceEnds:['gmind'],models:a.models||[],scope:(a.models||[]).join(' / '),languageRows,usageCount:refs.length||a.models.length,references:refs.length?refs:a.models.map(m=>`Gmind · ${m} 机型语音`),status:meta.status||((a.models||[]).length?'in_use':'deprecated')};});
+    return DEMO_GLOBAL_KNOWLEDGE.map(row=>({...row,status:store.globalCatalogMeta[globalMetaKey(kind,row.id)]?.status||(row.usageCount?'in_use':'deprecated')}));
+  }
+  function globalLanguageCell(row,kind,localeFilter='all') {
+    const all=row.languageRows||[],visible=localeFilter==='all'?all.slice(0,5):all.filter(x=>x.id===localeFilter),total=all.length;
+    if(kind==='lexicon'){
+      const covered=all.filter(x=>x.hasText).length;
+      const preview=localeFilter==='all'?all.filter(x=>x.hasText).slice(0,2):all.filter(x=>x.id===localeFilter);
+      return `<div class="global-language-cell"><b>译文 ${covered}/${total}</b><div class="global-language-chips">${visible.map(l=>`<i class="${l.hasText?'complete':'missing'}" title="${esc(l.name)}：${l.hasText?'已翻译':'缺译'}">${esc(l.short)} ${l.hasText?'✓':'!'}</i>`).join('')}${localeFilter==='all'&&total>5?`<i class="more">+${total-5}</i>`:''}</div><small>${preview.map(l=>`${esc(l.short)}：${esc(l.text||'缺译')}`).join(' · ')}</small><button class="global-lexicon-edit" data-act="edit-global-lexicon" data-id="${esc(row.id)}">查看 / 编辑各语种文案</button></div>`;
+    }
+    const textCount=all.filter(x=>x.hasText).length,audioCount=all.filter(x=>x.hasAudio).length;
+    const preview=localeFilter==='all'?visible:all.filter(x=>x.id===localeFilter);
+    return `<div class="global-language-cell"><b>文案 ${textCount}/${total} · 音频 ${audioCount}/${total}</b><div class="global-language-chips">${preview.map(l=>`<i class="${l.hasText&&l.hasAudio?'complete':'missing'}" title="${esc(l.name)}：${l.hasText?'有文案':'缺文案'} / ${l.hasAudio?'有音频':'缺音频'}">${esc(l.short)} ${l.hasText?'文':'—'}${l.hasAudio?'音':'—'}</i>`).join('')}${localeFilter==='all'&&total>5?`<i class="more">+${total-5}</i>`:''}</div><button class="global-lexicon-edit" data-act="edit-global-audio" data-id="${esc(row.id)}">查看 / 编辑各语种文案</button></div>`;
+  }
+  function viewGlobalCatalog(kind) {
+    const config={assets:{title:'素材库',eyebrow:'GLOBAL ASSETS',description:'跨应用端统一管理素材源文件；查看版本、来源端、适用机型与引用情况。'},lexicon:{title:'全局词库',eyebrow:'GLOBAL LEXICON',description:'跨端共享的术语与多语言词条，查看词条版本、来源端和引用位置。'},audio:{title:'音频',eyebrow:'GLOBAL AUDIO',description:'统一查看机器人音频条目、文案/音频版本、适用机型与使用状态。'},knowledge:{title:'知识文档',eyebrow:'GLOBAL KNOWLEDGE',description:'跨端知识文档统一登记，跟踪版本、来源端、语种和引用情况。'}}[kind];
+    const q=(state.globalQuery||'').trim().toLowerCase(),end=state.globalEndFilter||'all',status=state.globalStatusFilter||'all',version=state.globalVersionFilter||'all',locale=state.globalLocaleFilter||'all',model=state.globalModelFilter||'all';
+    const all=globalCatalogRows(kind),versions=[...new Set(all.map(x=>String(x.version)))].sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));
+    const rows=all.filter(row=>(end==='all'||row.sourceEnds.includes(end))&&(kind!=='audio'||model==='all'||(row.models||[]).includes(model))&&(status==='all'||row.status===status)&&(version==='all'||String(row.version)===version)&&(!q||[row.id,row.title,row.sub,row.scope,...row.sourceEnds.map(globalEndLabel),...(row.languageRows||[]).map(l=>l.text)].join(' ').toLowerCase().includes(q)));
+    const size=10,pages=Math.max(1,Math.ceil(rows.length/size));state.globalPage=Math.min(state.globalPage||1,pages);const items=rows.slice((state.globalPage-1)*size,state.globalPage*size);
+    const kindLabel=kind==='assets'?'素材':kind==='lexicon'?'词条':kind==='audio'?'音频条目':'知识文档';
+    const languageFilter=(kind==='lexicon'||kind==='audio')?`<select data-global-locale aria-label="筛选语种"><option value="all" ${locale==='all'?'selected':''}>全部语种</option>${D.locales.map(l=>`<option value="${l.id}" ${locale===l.id?'selected':''}>${esc(l.name)}</option>`).join('')}</select>`:'';
+    const modelFilter=kind==='audio'?`<select data-global-model aria-label="按适用机型筛选"><option value="all" ${model==='all'?'selected':''}>全部机型</option>${D.models.map(m=>`<option value="${m}" ${model===m?'selected':''}>${esc(m)}</option>`).join('')}</select>`:'';
+    const languageHead=kind==='lexicon'?'多语言译文 / 覆盖':kind==='audio'?'适用机型 / 多语言音频':'适用范围 / 语种';
+    return `<div class="content global-catalog-page"><header class="global-catalog-heading"><div><div class="entry-eyebrow">${config.eyebrow}</div><h1>${config.title}</h1><p>${config.description}</p></div><div class="global-catalog-count"><b>${all.length}</b><span>条${kindLabel}</span></div></header>
+      <section class="global-catalog-panel"><div class="global-catalog-toolbar"><div><h2>${config.title}清单</h2><span>${rows.length} 条结果</span></div><div class="global-catalog-filters"><input class="search" data-act="global-search" aria-label="搜索${config.title}" placeholder="搜索名称、ID、机型或译文" value="${esc(state.globalQuery||'')}"><select data-global-end aria-label="筛选来源端"><option value="all" ${end==='all'?'selected':''}>全部来源端</option>${D.ends.map(e=>`<option value="${e.id}" ${end===e.id?'selected':''}>${esc(e.name)}</option>`).join('')}<option value="shared" ${end==='shared'?'selected':''}>公共资源</option></select>${modelFilter}${languageFilter}<select data-global-version aria-label="筛选资源版本"><option value="all" ${version==='all'?'selected':''}>全部资源版本</option>${versions.map(v=>`<option value="${esc(v)}" ${version===v?'selected':''}>${/^\d+$/.test(v)?'v'+esc(v):esc(v)}</option>`).join('')}</select><select data-global-status aria-label="筛选使用状态"><option value="all" ${status==='all'?'selected':''}>全部状态</option><option value="in_use" ${status==='in_use'?'selected':''}>使用中</option><option value="deprecated" ${status==='deprecated'?'selected':''}>已废弃</option></select></div></div>
+      <div class="global-catalog-table-wrap"><table class="global-catalog-table"><thead><tr><th>名称 / 标识</th><th>资源版本</th><th>来源端</th><th>${languageHead}</th><th>引用位置</th><th>状态</th></tr></thead><tbody>${items.map(row=>`<tr><td><div class="global-item-name"><b>${esc(row.title)}</b><small>${esc(row.id)} · ${esc(row.sub)}</small></div></td><td><span class="global-version-tag">${typeof row.version==='number'?'v'+row.version:esc(row.version)}</span></td><td><div class="global-source-tags">${row.sourceEnds.map(id=>`<i>${esc(globalEndLabel(id))}</i>`).join('')}</div></td><td>${kind==='lexicon'?globalLanguageCell(row,kind,locale):kind==='audio'?`<div class="global-audio-language-cell"><span class="global-scope-text">适用机型：${esc(row.scope||'通用')}</span>${globalLanguageCell(row,kind,locale)}</div>`:`<span class="global-scope-text">${esc(row.scope||'通用')}</span>`}</td><td><button class="global-reference-button" data-act="global-references" data-kind="${kind}" data-id="${esc(row.id)}" ${row.usageCount?'':'disabled'}>${row.usageCount} 处引用 ${svg('arrow')}</button></td><td><button class="global-usage-status ${row.status}" data-act="global-status-toggle" data-kind="${kind}" data-id="${esc(row.id)}" aria-label="${row.status==='in_use'?'标记为已废弃':'恢复为使用中'}">${row.status==='in_use'?'使用中':'已废弃'}</button></td></tr>`).join('')||`<tr><td colspan="6"><div class="package-empty">没有符合条件的${kindLabel}。</div></td></tr>`}</tbody></table></div>
+      <footer class="package-pagination"><span>显示 ${rows.length?((state.globalPage-1)*size+1):0}–${Math.min(state.globalPage*size,rows.length)} 条，共 ${rows.length} 条${kindLabel}</span><div><button data-act="global-page" data-page="${state.globalPage-1}" ${state.globalPage<=1?'disabled':''}>上一页</button><span>第 ${state.globalPage} / ${pages} 页</span><button data-act="global-page" data-page="${state.globalPage+1}" ${state.globalPage>=pages?'disabled':''}>下一页</button></div></footer></section>
+      <p class="global-catalog-footnote">列表跨应用端汇总；包内内容仍按各自版本快照使用。建议后续补充负责人、授权/有效期、规格校验和变更记录。</p></div>`;
+  }
+  function showGlobalReferences(kind,id) {
+    const row=globalCatalogRows(kind).find(item=>item.id===id);if(!row)return;
+    openModal(`<h2>引用位置 · ${esc(row.title)}</h2><p class="muted">${esc(row.id)} · v${esc(row.version)}</p><div class="usage-list">${(row.references||[]).map(label=>`<div class="usage-row"><span>${esc(label)}</span></div>`).join('')||'<p class="hint">当前没有检测到引用。</p>'}</div><div class="modal-actions"><button data-act="close">关闭</button></div>`,'global-reference-dialog');
+  }
+  function openGlobalLexiconEditor(id) {
+    const entry=DEMO_LEXICON_ENTRIES.find(x=>x.id===id);if(!entry)return;
+    state.pendingGlobalLexicon=id;
+    const current={...entry.texts,...(store.globalLexiconOverrides?.[id]||{})},meta=store.globalCatalogMeta[globalMetaKey('lexicon',id)]||{};
+    openModal(`<h2>编辑多语言词条</h2><p class="muted">${esc(entry.id)} · 全局词库 v${meta.version||entry.version} · 来源 ${entry.sourceEnds.map(globalEndLabel).join(' / ')}</p><div class="global-lexicon-source"><span>源文案 · 简体中文</span><b>${esc(entry.zh)}</b></div><div class="global-lexicon-editor-list">${D.locales.filter(l=>l.id!=='zh-Hans').map(locale=>`<label class="global-lexicon-editor-row"><span><b>${esc(locale.name)}</b><small>${esc(locale.id)}</small></span><textarea rows="2" data-global-lexicon-locale="${locale.id}" aria-label="${esc(locale.name)}译文" dir="${locale.id==='ar'?'rtl':'auto'}" placeholder="填写 ${esc(locale.name)} 译文">${esc(current[locale.id]||'')}</textarea><i class="${current[locale.id]?'complete':'missing'}">${current[locale.id]?'已配置':'缺译'}</i></label>`).join('')}</div><p class="hint">保存会新增全局词条版本；已有内容包保持自己的词库快照，不会被静默改写。</p><div class="modal-actions"><button data-act="close">取消</button><button class="primary" data-act="save-global-lexicon" data-id="${esc(id)}">保存译文</button></div>`,'global-lexicon-dialog');
+  }
+  function saveGlobalLexicon(id) {
+    const entry=DEMO_LEXICON_ENTRIES.find(x=>x.id===id);if(!entry)return;
+    const translations={...(store.globalLexiconOverrides?.[id]||{})};
+    modal.querySelectorAll('[data-global-lexicon-locale]').forEach(input=>{translations[input.dataset.globalLexiconLocale]=input.value.trim();});
+    store.globalLexiconOverrides=store.globalLexiconOverrides||{};store.globalLexiconOverrides[id]=translations;
+    store.globalCatalogMeta=store.globalCatalogMeta||{};const key=globalMetaKey('lexicon',id),meta=store.globalCatalogMeta[key]||{};
+    const version=(Number(meta.version)||entry.version||1)+1;store.globalCatalogMeta[key]={...meta,version,updatedAt:new Date().toISOString(),owner:meta.owner||'本地化团队'};
+    store.globalCatalogAudit=store.globalCatalogAudit||[];store.globalCatalogAudit.unshift({kind:'lexicon',id,version,action:'更新多语言译文',at:new Date().toISOString(),actor:'当前用户'});
+    save();state.pendingGlobalLexicon=null;closeModal();render();toast(`已保存 ${entry.id} · 全局词库 v${version}`);
+  }
+  function openGlobalAudioEditor(id) {
+    const item=currentGlobalAudioItem(id);if(!item)return;
+    state.pendingGlobalAudio=id;
+    openModal(`<h2>编辑多语言播报文案</h2><p class="muted">${esc(item.name)} · Sound ID ${esc(item.id)} · Gmind 适用机型：${esc((item.models||[]).join(' / '))}</p><div class="global-audio-editor-list">${D.locales.map(locale=>`<label class="global-lexicon-editor-row"><span><b>${esc(locale.name)}</b><small>${esc(locale.id)} · 音频 ${item.audio?.[locale.id]?'已登记':'未接入'}</small></span><textarea rows="2" data-global-audio-locale="${locale.id}" aria-label="${esc(locale.name)} 播报文案" dir="${locale.id==='ar'?'rtl':'auto'}" placeholder="填写 ${esc(locale.name)} 播报文案">${esc(item.text?.[locale.id]||'')}</textarea><i class="${item.text?.[locale.id]?'complete':'missing'}">${item.text?.[locale.id]?'已配置':'缺文案'}</i></label>`).join('')}</div><p class="hint">保存会生成新的全局文案版本。已有内容包保留语音文案快照；包内需要时再同步全局更新。音频文件需在内容包的音频模块中按机型上传。</p><div class="modal-actions"><button data-act="close">取消</button><button class="primary" data-act="save-global-audio" data-id="${esc(id)}">保存多语言文案</button></div>`,'global-audio-dialog');
+  }
+  function saveGlobalAudio(id) {
+    const item=currentGlobalAudioItem(id);if(!item)return;
+    const text={...(store.globalAudioOverrides?.[id]?.text||item.text||{})};
+    modal.querySelectorAll('[data-global-audio-locale]').forEach(input=>{text[input.dataset.globalAudioLocale]=input.value.trim();});
+    store.globalAudioOverrides=store.globalAudioOverrides||{};store.globalAudioOverrides[id]={...(store.globalAudioOverrides[id]||{}),text,textVersion:(item.textVersion||0)+1};
+    store.globalCatalogMeta=store.globalCatalogMeta||{};const key=globalMetaKey('audio',id),meta=store.globalCatalogMeta[key]||{};store.globalCatalogMeta[key]={...meta,updatedAt:new Date().toISOString(),owner:meta.owner||'音频运营'};
+    store.globalCatalogAudit=store.globalCatalogAudit||[];store.globalCatalogAudit.unshift({kind:'audio',id,version:store.globalAudioOverrides[id].textVersion,action:'更新多语言播报文案',at:new Date().toISOString(),actor:'当前用户'});
+    save();state.pendingGlobalAudio=null;closeModal();render();toast(`已保存 ${id} 多语言文案 · 文案 v${store.globalAudioOverrides[id].textVersion}`);
+  }
+  function setGlobalCatalogStatus(kind,id,status) {
+    store.globalCatalogMeta=store.globalCatalogMeta||{};const key=globalMetaKey(kind,id),prior=store.globalCatalogMeta[key]||{};
+    store.globalCatalogMeta[key]={...prior,status,updatedAt:new Date().toISOString()};save();state.pendingGlobalStatus=null;closeModal();render();toast(status==='deprecated'?'已标记为已废弃':'已恢复为使用中');
+  }
+  function toggleGlobalCatalogStatus(kind,id) {
+    const row=globalCatalogRows(kind).find(item=>item.id===id);if(!row)return;
+    const next=row.status==='in_use'?'deprecated':'in_use';
+    if(next==='deprecated'&&row.usageCount){state.pendingGlobalStatus={kind,id,status:next};openModal(`<h2>标记为已废弃？</h2><p>“${esc(row.title)}”仍有 <b>${row.usageCount}</b> 处引用。</p><p class="hint">标记后不会自动替换已有内容。建议先查看引用位置，后续新内容包不应再选择此项。</p><div class="modal-actions"><button data-act="close">取消</button><button class="primary" data-act="confirm-global-status">确认废弃</button></div>`,'global-status-dialog');return;}
+    setGlobalCatalogStatus(kind,id,next);
   }
   function viewSelect(){return viewOverview();}
   function confirmAssetApply(assetId) {
@@ -779,9 +1221,9 @@
     save();render();toast('已恢复上一版素材');
   }
   function assetLibraryCard(a) {
-    const override=activeAssetOverride(a.id),preview=assetBlob(a.id),canReplace=a.kind!=='audio';
+    const override=activeAssetOverride(a.id),preview=assetBlob(a.id),deprecated=store.globalCatalogMeta?.[globalMetaKey('assets',a.id)]?.status==='deprecated',canReplace=a.kind!=='audio'&&!deprecated;
     const visual=preview?(a.kind==='video'?`<video controls src="${preview}"></video>`:a.kind==='audio'?`<audio controls src="${preview}"></audio>`:`<img src="${preview}" alt="${esc(assetLabel(a))}">`):a.src?`<img src="${esc(a.src)}" alt="${esc(a.name)}">`:svg(a.glyph||a.kind);
-    return `<article class="card asset-library-card"><div class="library-preview">${visual}</div><h3>${esc(assetLabel(a))}</h3><p class="hint">${a.nativeCaseOnly?'原表裁图 · 开发原型示例':kindName(a.kind)+' · '+(a.custom?'本机已保存':'内置示例')} · ${esc(assetModels(a).join(' / ') || a.model || '通用')}${override&&!override.source?' · 当前范围已替换':''}</p><div class="asset-card-actions"><div class="asset-card-icons"><button class="asset-action-icon" data-act="asset-usage" data-asset="${a.id}" aria-label="查看 ${esc(assetLabel(a))} 引用" title="查看引用">${svg('eye')}</button>${canReplace?`<button class="asset-action-icon" data-act="replace-library-file" data-asset="${a.id}" aria-label="替换素材文件 ${esc(assetLabel(a))}" title="替换素材文件">${svg('refresh')}</button><button class="asset-action-icon restore ${override&&!override.source?'':'is-unavailable'}" data-act="restore-library-file" data-asset="${a.id}" aria-label="恢复上一版或原始素材 ${esc(assetLabel(a))}" title="${override&&!override.source?'恢复上一版素材':'尚无替换版本'}" ${override&&!override.source?'':'disabled'}>${svg('undo')}</button>`:''}</div>${canReplace?`<button class="primary library-apply-button" data-act="library-apply" data-asset="${a.id}">${svg('refresh')} 应用到当前区域</button>`:''}</div></article>`;
+    return `<article class="card asset-library-card ${deprecated?'is-deprecated':''}"><div class="library-preview">${visual}</div><h3>${esc(assetLabel(a))}</h3><p class="hint">${a.nativeCaseOnly?'原表裁图 · 开发原型示例':kindName(a.kind)+' · '+(a.custom?'本机已保存':'内置示例')} · ${esc(assetModels(a).join(' / ') || a.model || '通用')} · ${deprecated?'已废弃':'使用中'}${override&&!override.source?' · 当前范围已替换':''}</p><div class="asset-card-actions"><div class="asset-card-icons"><button class="asset-action-icon" data-act="asset-usage" data-asset="${a.id}" aria-label="查看 ${esc(assetLabel(a))} 引用" title="查看引用">${svg('eye')}</button>${canReplace?`<button class="asset-action-icon" data-act="replace-library-file" data-asset="${a.id}" aria-label="替换素材文件 ${esc(assetLabel(a))}" title="替换素材文件">${svg('refresh')}</button><button class="asset-action-icon restore ${override&&!override.source?'':'is-unavailable'}" data-act="restore-library-file" data-asset="${a.id}" aria-label="恢复上一版或原始素材 ${esc(assetLabel(a))}" title="${override&&!override.source?'恢复上一版素材':'尚无替换版本'}" ${override&&!override.source?'':'disabled'}>${svg('undo')}</button>`:''}</div>${canReplace?`<button class="primary library-apply-button" data-act="library-apply" data-asset="${a.id}">${svg('refresh')} 应用到当前区域</button>`:deprecated?'<span class="deprecated-use-note">已停用，不可用于新内容</span>':''}</div></article>`;
   }
   function viewAssets() {
     const tab = state.assetTab || 'library';
@@ -1010,8 +1452,9 @@
   }
 
   function auditView() {
+    const records=activePackage()?(store.packageAudit||[]).filter(a=>a.packageId===activePackage().id).map(a=>({at:a.at,who:a.actor,action:a.action,target:a.packageId,detail:a.detail||a.opinion||'—',result:a.result||'已记录'})):(D.audit||[]);
     return `<div class="content"><div class="table-wrap"><table><thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>详情</th><th>结果</th></tr></thead>
-      <tbody>${(D.audit||[]).map(a=>`<tr><td class="mono small">${esc(a.at)}</td><td>${esc(a.who)}</td><td>${esc(a.action)}</td><td class="mono small">${esc(a.target)}</td><td class="small muted">${esc(a.detail)}</td><td><span class="tag ${/完成|通过/.test(a.result)?'ok':/失败/.test(a.result)?'red':/回滚/.test(a.result)?'amber':'gray'}">${esc(a.result)}</span></td></tr>`).join('')}</tbody>
+      <tbody>${records.map(a=>`<tr><td class="mono small">${esc(a.at)}</td><td>${esc(a.who)}</td><td>${esc(a.action)}</td><td class="mono small">${esc(a.target)}</td><td class="small muted">${esc(a.detail)}</td><td><span class="tag ${/完成|通过|成功/.test(a.result)?'ok':/失败/.test(a.result)?'red':/回滚/.test(a.result)?'amber':'gray'}">${esc(a.result)}</span></td></tr>`).join('')||'<tr><td colspan="6" class="empty">此内容包还没有操作记录</td></tr>'}</tbody>
     </table></div></div>`;
   }
 
@@ -1082,6 +1525,10 @@
     state.renderedPage=state.view==='editor'?preferenceKey():null;
     let html = '';
     if (state.view === 'overview') html = viewOverview();
+    else if (state.view === 'global-assets') html = viewGlobalCatalog('assets');
+    else if (state.view === 'global-lexicon') html = viewGlobalCatalog('lexicon');
+    else if (state.view === 'global-audio') html = viewGlobalCatalog('audio');
+    else if (state.view === 'global-knowledge') html = viewGlobalCatalog('knowledge');
     else if (state.view === 'select') html = viewSelect();
     else if (state.view === 'assets') html = viewAssets();
     else if (state.view === 'i18n') html = viewI18n();
@@ -1089,10 +1536,12 @@
     else if (state.view === 'drafts') html = viewDrafts();
     else if (state.view === 'editor') html = viewEditor();
     else if (state.view === 'audio') html = viewAudio();
+    else if (state.view === 'lexicon') html = packageLexiconView();
+    else if (state.view === 'knowledge') html = packageKnowledgeView();
     else html = viewPublish();
     if(state.view==='editor'){store.pagePreferences=store.pagePreferences||{};store.pagePreferences[preferenceKey()]={...(store.pagePreferences[preferenceKey()]||{}),slot:state.slot,zoom:state.zoom,navigator:state.navigator};}
     const readOnly = !can('edit') && !can('translate');
-    app.innerHTML = `<div class="shell ${state.view==='editor'?'studio-shell':['overview','select','publish','drafts'].includes(state.view)?'entry-shell':''}">${rail()}<main>${header()}${readOnly ? '<div class="readonly-bar">当前角色「' + esc((ROLES.find(r => r.id === state.role) || {}).name || '') + '」：内容只读；发布操作按角色授权。</div>' : ''}${html}</main></div>`;
+    app.innerHTML = `<div class="shell ${state.view==='editor'?'studio-shell':['select','drafts','settings'].includes(state.view)?'entry-shell':''}">${rail()}<main>${header()}${readOnly ? '<div class="readonly-bar">当前角色「' + esc((ROLES.find(r => r.id === state.role) || {}).name || '') + '」：内容只读；发布操作按角色授权。</div>' : ''}${html}</main></div>`;
     requestAnimationFrame(() => { fitScreens(); checkOverflow(); decorateSelection(); const wrap=document.querySelector('.canvas-wrap');if(wrap&&state.pendingScroll){wrap.scrollLeft=state.pendingScroll.scrollLeft||0;wrap.scrollTop=state.pendingScroll.scrollTop||0;state.pendingScroll=null;} if(state.revealAsset){document.querySelector('.material-dock [data-asset="'+state.revealAsset+'"]')?.scrollIntoView({block:'nearest',inline:'center'});state.revealAsset=null;} });
   }
 
@@ -1143,6 +1592,37 @@
       restoreLibraryReplacement(pending.assetId,pending.context);return;
     }
     if(act==='reference-jump'){navigatePage(el.dataset.page,el.dataset.slot,true);return;}
+    if(act==='global-page'){state.globalPage=Math.max(1,Number(el.dataset.page)||1);render();return;}
+    if(act==='global-references'){showGlobalReferences(el.dataset.kind,el.dataset.id);return;}
+    if(act==='global-status-toggle'){toggleGlobalCatalogStatus(el.dataset.kind,el.dataset.id);return;}
+    if(act==='edit-global-lexicon'){openGlobalLexiconEditor(el.dataset.id);return;}
+    if(act==='save-global-lexicon'){saveGlobalLexicon(el.dataset.id);return;}
+    if(act==='edit-global-audio'){openGlobalAudioEditor(el.dataset.id);return;}
+    if(act==='save-global-audio'){saveGlobalAudio(el.dataset.id);return;}
+    if(act==='sync-package-lexicon'){const pkg=activePackage();if(pkg)syncPackageLexicon(pkg);return;}
+    if(act==='sync-package-audio'){const pkg=activePackage();if(pkg)syncPackageAudio(pkg);return;}
+    if(act==='package-audio-locale'){if(supportedLocales().some(l=>l.id===el.dataset.locale)){state.locale=el.dataset.locale;render();}return;}
+    if(act==='confirm-global-status'){const pending=state.pendingGlobalStatus;if(pending)setGlobalCatalogStatus(pending.kind,pending.id,pending.status);return;}
+    if(act==='create-package'){openCreatePackage();return;}
+    if(act==='create-package-confirm'){createPackageFromForm();return;}
+    if(act==='enter-package'){enterPackage(el.dataset.package);return;}
+    if(act==='package-approval'){const pkg=store.packages.find(p=>p.id===el.dataset.package);openPackageLifecycle(el.dataset.package,pkg&&packageStatus(pkg)==='completed'?'records':'releases');return;}
+    if(act==='deploy-package'){openPackageDeploy(el.dataset.package);return;}
+    if(act==='confirm-package-deploy'){
+      const pending=state.pendingPackageDeploy;state.pendingPackageDeploy=null;
+      const pkg=store.packages.find(p=>p.id===pending?.packageId),release=store.releases.find(r=>r.id===pending?.releaseId);
+      if(!pkg||!release||!['approved','review','failed','paused'].includes(release.status)||pkg.end==='mobile'){closeModal();return toast('该内容包当前不可下发');}
+      const scope=modal.querySelector('[data-deploy-scope]')?.value||'test';
+      const targets=scope==='sn'?parseSnList(modal.querySelector('[data-deploy-sn]')?.value):packageDeployTargets(pkg,scope);
+      if(!targets.length)return toast('所选目标范围没有可下发设备');
+      if(scope==='sn')store.lastDeploySn=targets;
+      state.packageId=pkg.id;state.end=pkg.end;state.model=pkg.model;state.branch=pkg.branch;ensurePackageScope(pkg);state.releaseId=release.id;state.publishTab='releases';state.view='publish';release.status='approved';release.targets=targets;release.deviceState={};release.deployScope=scope;
+      store.packageAudit.unshift({packageId:pkg.id,actor:ROLES.find(r=>r.id===state.role)?.name||state.role,at:new Date().toISOString(),action:'开始下发',detail:`内容包 v${release.to} · ${scope==='test'?'测试组':scope==='sn'?'指定设备':'全部适配设备'} · ${targets.length} 台`,result:'下发中'});
+      closeModal();location.hash='publish';syncUrl();save();render();startRelease();return;
+    }
+    if(act==='package-page'){state.packagePage=Math.max(1,Number(el.dataset.page)||1);render();return;}
+    if(act==='package-list'){state.packageId=null;state.view='overview';state.packageQuery='';location.hash='overview';syncUrl();render();return;}
+    if(act==='package-history'){if(activePackage())openPackageLifecycle(activePackage().id);return;}
     if(act==='entry-end'){state.end=el.dataset.end;state.branch=D.branches.find(b=>b.line===(state.end==='mobile'?'mobile':'robot')).id;state.versionPage=1;state.versionQuery='';state.versionStatus='all';normalizeVersionContext();syncUrl();render();return;}
     if(act==='version-page'){state.versionPage=Math.max(1,Number(el.dataset.page)||1);render();return;}
     if(act==='entry-version'){state.branch=el.dataset.branch;normalizeVersionContext();state.page=pageDefs(state.end,state.model).find(p=>p.templateId)?.id||state.page;state.view='editor';state.dockCollapsed=false;restorePage();location.hash='editor';syncUrl();render();return;}
@@ -1266,13 +1746,15 @@
     if (act === 'upload-audio') { state.audioId=el.dataset.audio||state.audioId; uploadAudio(); return; }
     if (act === 'new-release') { submitRelease(true); return; }
     if (act === 'open-release') { state.releaseId = el.dataset.id; render(); return; }
-    if (act === 'approve') { if (!can('review')) { toast('只有审核角色可以通过'); return; } const r = curRelease(); if (r) { r.status = 'approved'; save(); render(); toast('审核通过，等待发布'); } return; }
+    if (act === 'approve') { if (!can('review')) { toast('只有审核角色可以通过'); return; } const r = curRelease(); if(!r)return;openModal(`<h2>审核内容包</h2><p>审核结果、审核人、意见和时间会记录在内容包版本历史中。</p><label class="review-opinion-label">审核意见<textarea data-review-opinion rows="3" maxlength="300" placeholder="填写审核意见；通过时可简述确认内容"></textarea></label><div class="modal-actions"><button data-act="close">取消</button><button class="primary" data-act="confirm-approve">审核通过</button></div>`,'review-opinion-dialog'); return; }
+    if (act === 'confirm-approve') { const r=curRelease();if(!r||!can('review'))return;const opinion=modal.querySelector('[data-review-opinion]')?.value.trim()||'审核通过',actor=ROLES.find(role=>role.id===state.role)?.name||state.role;r.status='approved';r.reviewHistory=r.reviewHistory||[];r.reviewHistory.push({actor,opinion,at:new Date().toLocaleString('zh-CN',{hour12:false}),result:'审核通过'});if(r.packageId)store.packageAudit.unshift({packageId:r.packageId,actor,opinion,at:new Date().toISOString(),action:'审核通过',detail:opinion,result:'通过'});save();closeModal();render();toast('审核通过，意见已记入内容包');return; }
     if (act === 'publish') { if (!can('publish')) { toast('只有发布管理员可以下发'); return; } startRelease(); return; }
     if (act === 'pause') { const r = curRelease(); if (r) { r.status = 'paused'; save(); render(); toast('已暂停，设备保持当前版本'); } return; }
     if (act === 'simulate-idle') { simulateIdle(); return; }
     if (act === 'dev-online') { devOnline(el.dataset.sn); return; }
     if (act === 'dev-retry') { devRetry(el.dataset.sn); return; }
     if (act === 'dev-apply') { devApply(el.dataset.sn); return; }
+    if (act === 'dev-rollback') { devRollback(el.dataset.sn); return; }
     if (act === 'rollback') { rollback(); return; }
     if (act === 'asset-usage') { showUsage(el.dataset.asset); return; }
     if (act === 'asset-del') { delAsset(el.dataset.asset); return; }
@@ -1280,6 +1762,13 @@
 
   app.addEventListener('change', e => {
     const t = e.target;
+    if(t.matches('[data-global-end]')){state.globalEndFilter=t.value;state.globalPage=1;render();return;}
+    if(t.matches('[data-global-status]')){state.globalStatusFilter=t.value;state.globalPage=1;render();return;}
+    if(t.matches('[data-global-version]')){state.globalVersionFilter=t.value;state.globalPage=1;render();return;}
+    if(t.matches('[data-global-locale]')){state.globalLocaleFilter=t.value;state.globalPage=1;render();return;}
+    if(t.matches('[data-global-model]')){state.globalModelFilter=t.value;state.globalPage=1;render();return;}
+    if(t.matches('[data-package-end]')){state.packageEndFilter=t.value;state.packagePage=1;render();return;}
+    if(t.matches('[data-package-status]')){state.packageStatusFilter=t.value;state.packagePage=1;render();return;}
     if(t.matches('[data-asset-model]')){state.assetModelFilter=t.value;render();return;}
     if(t.matches('[data-version-status]')){state.versionStatus=t.value;state.versionPage=1;render();return;}
     if(t.matches('[data-audio-scene]')) {state.scene=t.value;render();return;}
@@ -1312,6 +1801,14 @@
 
   app.addEventListener('input', e => {
     const t = e.target;
+    if(t.dataset.act==='global-search'){state.globalQuery=t.value;state.globalPage=1;const pos=t.selectionStart;render();const input=document.querySelector('[data-act="global-search"]');input?.focus();input?.setSelectionRange(pos,pos);return;}
+    if(t.matches('[data-deploy-sn]')){
+      const count=parseSnList(t.value).length;
+      const label=modal.querySelector('[data-deploy-target-count]');if(label)label.textContent=count;
+      const confirm=modal.querySelector('[data-act="confirm-package-deploy"]');if(confirm)confirm.disabled=!count;
+      return;
+    }
+    if(t.dataset.act==='package-search'){state.packageQuery=t.value;state.packagePage=1;const pos=t.selectionStart;render();const input=document.querySelector('[data-act="package-search"]');input?.focus();input?.setSelectionRange(pos,pos);return;}
     if(t.dataset.act==='version-search'){state.versionQuery=t.value;state.versionPage=1;const pos=t.selectionStart;render();const input=document.querySelector('[data-act="version-search"]');input?.focus();input?.setSelectionRange(pos,pos);return;}
     if(t.dataset.act==='draft-remark'){const k=t.dataset.key;store.drafts=store.drafts||{};store.drafts[k]=store.drafts[k]||{};store.drafts[k].remark=t.value.slice(0,30);save();return;}
     if(t.dataset.submitName!==undefined){state.submitRemark=t.value;return;}
@@ -1348,6 +1845,7 @@
         hint.textContent = t.value.length + (slot.maxChars ? ' / ' + slot.maxChars : '') + ' 字符' + (slot.maxChars && t.value.length > slot.maxChars ? ' · 超出会被截断' : '');
         hint.classList.toggle('warn', !!(slot.maxChars && t.value.length > slot.maxChars));
       }
+      refreshPackageActions();
       const fill = document.querySelector('[data-act="i18n-fill"]');
       if (fill && t.value.trim()) fill.remove();
       return;
@@ -1360,9 +1858,33 @@
       store.audio[audioKey(id)] = Object.assign({}, audioPatch(id), { text, textVersion: (it.textVersion || 0) + 1, dirty:true, changedLocales:{...(it.changedLocales||{}),[t.dataset.locale]:true} });
       save();
       const row=t.closest('[data-audio-row]');if(row)row.querySelector('.audio-row-status').textContent=audioRowStatus(audioItem(id));
-      const submit=document.querySelector('[data-act="submit"]');if(submit){submit.disabled=!can('submit');submit.textContent='提交审核';}
+      const submit=document.querySelector('[data-act="submit"]');if(submit){submit.disabled=!can('submit');submit.textContent=activePackage()?'提交包审核':'提交审核';}
+      refreshPackageActions();
       return;
     }
+  });
+  modal.addEventListener('change',e=>{
+    if(e.target.matches('[data-deploy-scope]')){
+      const scope=e.target.value,pkg=store.packages.find(p=>p.id===state.pendingPackageDeploy?.packageId);
+      const wrap=modal.querySelector('[data-deploy-sn-wrap]');if(wrap)wrap.hidden=scope!=='sn';
+      const count=scope==='sn'?parseSnList(modal.querySelector('[data-deploy-sn]')?.value).length:packageDeployTargets(pkg,scope).length;
+      const label=modal.querySelector('[data-deploy-target-count]');if(label)label.textContent=count;
+      const confirm=modal.querySelector('[data-act="confirm-package-deploy"]');if(confirm)confirm.disabled=!count;
+      return;
+    }
+    if(!e.target.matches('[data-package-end],[data-package-model]'))return;
+    const end=modal.querySelector('[data-package-end]')?.value||'gmind';
+    const modelField=modal.querySelector('[data-package-model-field]');
+    if(modelField)modelField.hidden=end==='mobile';
+    if(e.target.matches('[data-package-end]')){
+      const source=packageSourceBranch(end),sourceInput=modal.querySelector('[data-package-branch]'),versionSelect=modal.querySelector('[data-package-client-version]');
+      if(sourceInput)sourceInput.value=source?.id||'';
+      const versions=packageSoftwareOptions(end),fallback=end==='mobile'?'4.6.2':'master',selected=versions.some(v=>v.id===fallback)?fallback:versions[0]?.id||'';
+      if(versionSelect)versionSelect.innerHTML=packageSoftwareOptionsHTML(end,selected);
+    }
+    const model=end==='mobile'?'app':modal.querySelector('[data-package-model]')?.value||'S';
+    const locales=D.bundles[end+'|'+model]?.locales||['zh-Hans','en'];
+    modal.querySelectorAll('[data-package-locale]').forEach(input=>{input.checked=locales.includes(input.value);});
   });
 
   document.addEventListener('pointerdown',e=>{if(!e.target.matches('.panel-divider'))return;const panel=document.querySelector('.pages'),start=e.clientY,h=panel.offsetHeight;try{e.target.setPointerCapture(e.pointerId);}catch(_){}const move=ev=>{const n=Math.max(150,Math.min(innerHeight*.65,h+ev.clientY-start));panel.style.height=n+'px';state.panelHeight=n;e.target.setAttribute('aria-valuenow',Math.round(n));};e.target.setPointerCapture(e.pointerId);e.target.addEventListener('pointermove',move);e.target.addEventListener('pointerup',()=>e.target.removeEventListener('pointermove',move),{once:true});});
@@ -1466,7 +1988,7 @@
     if (!changes.length) { toast('没有待发布的改动'); return; }
     if(translationIssues().length) { toast('请先完成多语言翻译校对'); return; }
     if(audioIssues().length) return toast('请补充播报文案，并为已修改语言上传匹配音频后再提交');
-    const pendingDup = store.releases.find(x => x.branch === state.branch && x.end === state.end && x.model === contextModel() && (x.status === 'review' || x.status === 'approved'));
+    const pendingDup = store.releases.find(x => (activePackage()?x.packageId===activePackage().id:x.branch === state.branch && x.end === state.end && x.model === contextModel()) && (x.status === 'review' || x.status === 'approved'));
     if (pendingDup && !fromPublish) {
       state.releaseId = pendingDup.id; state.view = 'publish'; location.hash = 'publish'; render();
       toast('该范围已有待发布草稿 ' + pendingDup.id + '，请先处理');
@@ -1477,21 +1999,24 @@
     const b = bundle();
     const rel = {
       id: 'REL-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + String(store.releases.length + 1).padStart(2, '0'),
-      branch:state.branch, versionLine:currentBranch().line, baseVersion:(bundle().version||1), title:(state.submitRemark||store.drafts?.[bkey()]?.remark||'').trim(), languageChanges:translationManifest(), snapshot:clone(store.edits[bkey()]||{}), beforeContent:clone(store.content[bkey()]||{}), beforeAssetOverrides:clone(store.publishedAssetOverrides?.[bkey()]||{}), assetOverridesSnapshot:clone(store.assetOverrides?.[bkey()]||{}), audioSnapshot:clone(Object.fromEntries(Object.entries(store.audio).filter(([k,v])=>k.startsWith(bkey()+'|')&&v.dirty))), type: '内容发布', end: state.end, model: contextModel(), from: b.version, to: b.version + 1,
+      branch:state.branch, packageId:activePackage()?.id||null, scopeKey:bkey(), versionLine:currentBranch().line, baseVersion:(bundle().version||1), title:(state.submitRemark||store.drafts?.[bkey()]?.remark||'').trim(), languageChanges:translationManifest(), snapshot:clone(store.edits[bkey()]||{}), beforeContent:clone(store.content[bkey()]||{}), beforeAssetOverrides:clone(store.publishedAssetOverrides?.[bkey()]||{}), assetOverridesSnapshot:clone(store.assetOverrides?.[bkey()]||{}), audioSnapshot:clone(Object.fromEntries(Object.entries(store.audio).filter(([k,v])=>k.startsWith(bkey()+'|')&&v.dirty))), type: '内容发布', end: state.end, model: contextModel(), from: b.version, to: b.version + 1,
       status: 'review', by: 'lin', at: new Date().toLocaleString('zh-CN', { hour12: false }).slice(0, 16),
       note: `本次修改 ${new Set(changes.map(c => c.pageId)).size} 个页面、${changes.length} 处内容`,
       changes: changes.map(c => ({ pageId: c.pageId, page: c.pageName, slot: c.slotLabel, kind: c.kind, before:c.before, after: c.after })),
       targets: state.end==='mobile'?[]:store.devices.filter(d => d.model === state.model).map(d => d.sn),
       deviceState: {}
     };
-    rel.draftFingerprint=draftFingerprint();store.releases.push(rel); save();
+    rel.reviewHistory=activePackage()?[{actor:'lin',opinion:'提交内容包审核',at:rel.at,result:'已提交'}]:[];
+    rel.draftFingerprint=draftFingerprint();store.releases.push(rel);
+    if(activePackage()){activePackage().status='review';activePackage().updatedAt=new Date().toISOString();store.packageAudit.unshift({packageId:activePackage().id,actor:'lin',at:new Date().toISOString(),action:'提交审核',detail:rel.title,result:'待审核'});}
     // 提交后工作副本归档到发布单，编辑器回到基线内容
     const submittedKey = bkey();
     store.edits[submittedKey] = {};
     if (store.drafts) delete store.drafts[submittedKey];
     state.submitRemark = '';
+    if(activePackage())activePackage().updatedAt=new Date().toISOString();save();
     state.releaseId = rel.id; state.view = 'publish'; location.hash = 'publish'; render();
-    toast('已提交审核 · ' + rel.id + '，填写设备 SN 后可下发');
+    toast('已提交审核 · ' + rel.id + (activePackage()?'，审批记录已归入内容包':'，填写设备 SN 后可下发'));
   }
 
   function curRelease() { return store.releases.find(r => r.id === state.releaseId); }
@@ -1500,7 +2025,7 @@
     const r = curRelease();
     if(r?.end==='mobile') return toast('掌上高仙独立发布单已保留，App 分发服务尚未接入');
     if (!r || r.status!=='approved') return toast('请先审核通过');
-    if((store.bundles[(r.branch||'release/2.8')+'|'+r.end+'|'+r.model]?.version||1)!==r.from) return toast('内容基准版本已变化，请重新提交审核');
+    if((store.bundles[r.scopeKey||((r.branch||'release/2.8')+'|'+r.end+'|'+r.model)]?.version||1)!==r.from) return toast('内容基准版本已变化，请重新提交审核');
     const rid = r.id;
     r.status = 'rolling';
     r.targets.forEach(sn => {
@@ -1567,6 +2092,19 @@
     toast('已重新下发 ' + sn);
   }
 
+  function humanDeviceReason(reason) {
+    if (!reason) return '—';
+    const map = { E_CAP:'客户端版本过低，需先升级客户端', E_DISK:'设备存储不足，需清理空间', E_NET:'网络中断，恢复后自动重试', E_SIG:'内容包校验失败，已回滚', E_BUSY:'设备正在执行任务，空闲后生效' };
+    const key = Object.keys(map).find(k => String(reason).startsWith(k));
+    return key ? map[key] : reason;
+  }
+  function devRollback(sn) {
+    const r = curRelease(); if (!r) return;
+    const d = deviceBySn(sn);
+    r.deviceState[sn] = { state: 'rolledback', progress: 100, reason: '已回滚到 v' + r.from };
+    if (d) d.content = r.from;
+    save(); checkDone(r); render(); toast('已回滚 ' + sn);
+  }
   function devApply(sn) {
     const r = curRelease(); if (!r) return;
     r.deviceState[sn] = { state: 'applied', progress: 100 };
@@ -1585,7 +2123,7 @@
         failed: states.filter(s => s.state === 'failed').length
       };
       // 内容落地：草稿合并进已生效内容，版本 +1
-      const b = (r.branch || 'release/2.8') + '|' + r.end + '|' + r.model;
+      const b = r.scopeKey || ((r.branch || 'release/2.8') + '|' + r.end + '|' + r.model);
       const edits = r.snapshot || {};
       store.content[b] = store.content[b] || {};
       Object.keys(edits).forEach(pid => {
@@ -1598,6 +2136,7 @@
       Object.entries(r.assetOverridesSnapshot||{}).forEach(([id,v])=>{const current=store.assetOverrides?.[b]?.[id];if(current&&JSON.stringify(current)===JSON.stringify(v))current.dirty=false;});
       if (!store.bundles[b]) store.bundles[b] = { version: r.to, templateVersion: 1, locales: ['zh-Hans'] };
       store.bundles[b].version = r.to;
+      const pkg=r.packageId&&store.packages.find(p=>p.id===r.packageId);if(pkg){pkg.version=r.to;pkg.status='completed';pkg.savedFingerprint=packageDraftFingerprint(b);store.packageLexiconBase[b]=clone(store.packageLexiconSnapshots?.[b]||{});store.packageAudioBase[b]=clone(store.packageAudioSnapshots?.[b]||{});store.packageLexiconDirty[b]=false;store.packageAudioDirty[b]=false;pkg.updatedAt=new Date().toISOString();pkg.updatedBy=r.by||'当前用户';store.packageAudit.unshift({packageId:pkg.id,at:pkg.updatedAt,actor:r.by||'当前用户',action:'内容包下发完成',detail:`v${r.to} 发布完成`,result:'成功'});}
       save();
       toast('模拟发布完成：'+r.stats.applied+' 台已生效，失败 '+r.stats.failed+' 台');
     }
@@ -1617,15 +2156,17 @@
     const r = curRelease();
     if (r) {
       if(!can('rollback') || !r.beforeContent) return;
-      const old = store.releases.find(x => x.to === r.from && x.end === r.end && x.model === r.model && x.branch===r.branch);
+      const old = store.releases.find(x => x.to === r.from && x.end === r.end && x.model === r.model && x.branch===r.branch && x.packageId===r.packageId);
       r.status = 'rolledback';
       r.targets.forEach(sn => { r.deviceState[sn] = { state: 'rolledback', progress: 100, reason: '已回到 v' + r.from }; const d = deviceBySn(sn); if (d) d.content = r.from; });
-      const b = (r.branch || 'release/2.8') + '|' + r.end + '|' + r.model;
+      const b = r.scopeKey || ((r.branch || 'release/2.8') + '|' + r.end + '|' + r.model);
       if (!store.bundles[b]) store.bundles[b] = { version: r.from, templateVersion: 1, locales: ['zh-Hans'] };
       store.bundles[b].version = Math.max(r.from, 1);
       if(r.beforeContent) store.content[b]=clone(r.beforeContent);
       store.assetOverrides=store.assetOverrides||{};store.assetOverrides[b]=clone(r.beforeAssetOverrides||{});Object.values(store.assetOverrides[b]).forEach(v=>{v.dirty=false;});
       store.publishedAssetOverrides=store.publishedAssetOverrides||{};store.publishedAssetOverrides[b]=clone(store.assetOverrides[b]);
+      if(r.beforePackageLexiconSnapshot){store.packageLexiconSnapshots[b]=clone(r.beforePackageLexiconSnapshot);store.packageLexiconBase[b]=clone(r.beforePackageLexiconSnapshot);store.packageLexiconDirty[b]=false;}
+      if(r.beforePackageAudioSnapshot){store.packageAudioSnapshots[b]=clone(r.beforePackageAudioSnapshot);store.packageAudioBase[b]=clone(r.beforePackageAudioSnapshot);store.packageAudioDirty[b]=false;}
       const rollbackRecord={...clone(r),id:r.id+'-RB-'+Date.now(),type:'内容回滚',from:r.to,to:r.from,status:'completed',changes:[],note:'回滚 '+r.id,at:new Date().toLocaleString('zh-CN')};store.releases.push(rollbackRecord);state.releaseId=rollbackRecord.id;save(); render(); toast('已模拟回滚到 v' + r.from);
     }
     closeModal();
@@ -1741,25 +2282,26 @@
     const source=f?.sourceLocale||state.locale;
     const enabled=languageEditor();
     openModal(`<div class="translation-head"><div><span class="eyebrow">MULTILINGUAL CONTENT</span><h2>同步其他语言</h2><p>${esc(template(pageId).name)} / ${esc(slot.label)} · ${esc(contextLabel())}</p></div><button class="quiet" data-act="close" aria-label="关闭">✕</button></div>
-      <div class="translation-steps"><span>1 修改源文案</span><span>2 翻译与校对</span><span>3 审核并下发</span></div>
+      <div class="translation-steps"><span>1 修改源文案</span><span>2 翻译与校对</span><span>3 保存后下发</span></div>
       <div class="translation-source"><label>源语言 · ${esc(localeName(source))}</label><p dir="auto">${esc(v.text[source]||'尚未填写')}</p><span>修改源文案后，其他语言会重新标记为待更新。</span></div>
       <div class="translation-tools"><p>翻译服务未接入。可手动填写，或导出任务交给翻译人员，导入后逐项校对。</p><div class="row"><button class="small" data-act="translation-export" ${f?'':'disabled'}>导出翻译任务</button><button class="small" data-act="translation-import" ${f&&enabled?'':'disabled'}>导入译文</button></div></div>
       ${!f?`<div class="translation-start"><p>以当前 ${esc(localeName(state.locale))} 文案为源，按本内容包已配置语言创建同步任务。保留现有译文供校对。</p><button class="primary" data-act="translation-start" ${enabled&&v.text[state.locale]?.trim()?'':'disabled'}>创建同步任务</button></div>`:`<div class="translation-list">${supportedLocales().filter(l=>l.id!==source).map(l=>`<div class="translation-row"><div class="translation-row-heading"><b>${esc(l.name)}</b><span class="translation-status ${f.statuses[l.id]==='approved'?'approved':''}" data-status-for="${l.id}">${translationStatus(v,l.id)}</span></div><textarea aria-label="${esc(l.name)}译文" dir="${l.id==='ar'?'rtl':'auto'}" data-translation-input="${l.id}" rows="2" ${enabled?'':'disabled'}>${esc(v.text[l.id]||'')}</textarea><div class="translation-row-foot"><span data-error-for="${l.id}">${esc(textError(slot,v,l.id)||'请核对语义、占位符及设备显示长度')}</span><button class="small" data-act="translation-approve" data-locale="${l.id}" ${enabled?'':'disabled'}>${f.statuses[l.id]==='approved'?'重新确认':'确认校对'}</button></div></div>`).join('')}</div>`}
-      <div class="modal-actions"><span class="hint">译文自动暂存 · 不会立即改变设备内容</span><button data-act="close">完成</button><button class="primary" data-act="translation-review">查看发布检查</button></div>`, 'translation-dialog');
+       <div class="modal-actions"><span class="hint">译文自动暂存 · 不会立即改变设备内容</span><button data-act="close">完成</button><button class="primary" data-act="translation-review">${activePackage()?'查看下发检查':'查看发布检查'}</button></div>`, 'translation-dialog');
   }
   function openTranslationCenter() {
     const issues=translationIssues();
     const entries=textRows().filter(r=>issues.some(x=>x.pageId===r.tpl.id&&x.slotId===r.slot.id));
     const filter=state.translationFilter||'all';
     const filtered=entries.filter(r=>filter==='all'||issues.some(x=>x.slotId===r.slot.id&&(filter==='missing'?x.reason==='文案不能为空':filter==='stale'?x.reason==='待更新':x.reason==='待校对')));
-    openModal(`<h2>多语言同步</h2><p class="muted">${esc(branchName())} / ${esc(state.end)} / ${esc(contextLabel())}</p><p class="hint">${issues.length?'还有 '+issues.length+' 项语言需要处理':'当前没有未完成的同步任务'}。修改源文案 → 翻译并校对 → 提交审核 → 下发内容包。</p><div class="translation-task-filters">${[['all','全部待办'],['missing','缺译'],['stale','源文案已变化'],['review','待校对']].map(([id,label])=>`<button data-act="translation-filter" data-filter="${id}" class="${filter===id?'on':''}">${label}</button>`).join('')}</div><p class="hint">本内容包已配置：${supportedLocales().map(l=>esc(l.name)).join(' / ')}。可先保存，稍后完成翻译。</p><div class="translation-center-list">${filtered.map(({tpl,slot,v})=>`<button data-act="translate-slot" data-page="${tpl.id}" data-slot="${slot.id}"><span><b>${esc(slot.label)}</b><small>${esc(tpl.name)}</small></span><span>${v.translation?issues.filter(x=>x.slotId===slot.id).length+' 项待处理':'尚未创建任务'} →</span></button>`).join('')||'<p class="empty">此分类暂无翻译待办</p>'}</div><div class="modal-actions"><button data-act="close">关闭</button></div>`, 'translation-dialog');
+    openModal(`<h2>多语言同步</h2><p class="muted">${esc(branchName())} / ${esc(state.end)} / ${esc(contextLabel())}</p><p class="hint">${issues.length?'还有 '+issues.length+' 项语言需要处理':'当前没有未完成的同步任务'}。${activePackage()?'修改源文案 → 翻译并校对 → 保存内容包 → 下发。':'修改源文案 → 翻译并校对 → 提交审核 → 下发内容包。'}</p><div class="translation-task-filters">${[['all','全部待办'],['missing','缺译'],['stale','源文案已变化'],['review','待校对']].map(([id,label])=>`<button data-act="translation-filter" data-filter="${id}" class="${filter===id?'on':''}">${label}</button>`).join('')}</div><p class="hint">本内容包已配置：${supportedLocales().map(l=>esc(l.name)).join(' / ')}。可先保存，稍后完成翻译。</p><div class="translation-center-list">${filtered.map(({tpl,slot,v})=>`<button data-act="translate-slot" data-page="${tpl.id}" data-slot="${slot.id}"><span><b>${esc(slot.label)}</b><small>${esc(tpl.name)}</small></span><span>${v.translation?issues.filter(x=>x.slotId===slot.id).length+' 项待处理':'尚未创建任务'} →</span></button>`).join('')||'<p class="empty">此分类暂无翻译待办</p>'}</div><div class="modal-actions"><button data-act="close">关闭</button></div>`, 'translation-dialog');
   }
   function openPublishReview() {
     const issues=translationIssues(),changes=pendingChanges(),audioProblems=audioIssues();
-    openModal(`<h2>发布前检查</h2><p>${esc(branchName())} / ${esc(state.end)} / ${esc(contextLabel())}</p><div class="translation-steps"><span>翻译校对</span><span>提交审核</span><span>设备下发</span></div><p>${changes.length} 处内容改动 · ${issues.length} 项翻译待处理 · ${audioProblems.length} 项音频待处理</p>
+    const pkg=activePackage();
+    openModal(`<h2>${pkg?'保存前检查':'发布前检查'}</h2><p>${pkg?`${esc(pkg.name)} · 内容包 v${packageDisplayVersion(pkg)} · 适配 ${(pkg.clientVersions||[]).map(esc).join('、')}`:`${esc(branchName())} / ${esc(state.end)} / ${esc(contextLabel())}`}</p><div class="translation-steps"><span>${pkg?'翻译校对':'翻译校对'}</span><span>${pkg?'保存内容包':'提交审核'}</span><span>${pkg?'下发':'设备下发'}</span></div><p>${changes.length} 处内容改动 · ${issues.length} 项翻译待处理 · ${audioProblems.length} 项音频待处理</p>
       ${issues.length?`<div class="publish-issues">${issues.map(x=>`<button data-act="translate-slot" data-page="${x.pageId}" data-slot="${x.slotId}" data-locale="${x.locale}"><span>${esc(x.label)} · ${esc(localeName(x.locale))}</span><b>${esc(x.reason)} →</b></button>`).join('')}</div>`:'<p class="translation-ok">✓ 本次同步任务已完成语言校对</p>'}
       ${audioProblems.length?`<div class="publish-issues">${audioProblems.map(x=>`<p>${esc(x.id)} · ${esc(localeName(x.locale))}：${esc(x.reason)}</p>`).join('')}</div>`:''}
-      <p class="hint">审核通过后，各语言文案随同一内容版本下发。设备按当前应用语言读取，切换语言无需重新下载。音频文案修改仍需上传对应语言音频。</p><div class="prop"><label for="submit-name">备注 <span class="required-mark">必填</span></label><input id="submit-name" data-submit-name maxlength="30" placeholder="30 字以内，例如：S 机型 12 月告警文案" value="${esc(state.submitRemark || store.drafts?.[bkey()]?.remark || '')}"></div><div class="locked-note">当前为本机演示，审核与下发不连接真实机器人。</div><div class="modal-actions"><button data-act="close">继续编辑</button><button class="primary" data-act="translation-submit" ${!issues.length&&!audioProblems.length&&changes.length&&can('submit')?'':'disabled'}>提交审核</button></div>`, 'translation-dialog');
+      <p class="hint">${pkg?'保存后，下发按钮会启用；客户端软件版本与内容包版本分别管理。下发只在本机模拟，不连接真实设备。':'审核通过后，各语言文案随同一内容版本下发。设备按当前应用语言读取，切换语言无需重新下载。音频文案修改仍需上传对应语言音频。'}</p>${pkg?'':`<div class="prop"><label for="submit-name">备注 <span class="required-mark">必填</span></label><input id="submit-name" data-submit-name maxlength="30" placeholder="30 字以内，例如：S 机型 12 月告警文案" value="${esc(state.submitRemark || store.drafts?.[bkey()]?.remark || '')}"></div>`}<div class="locked-note">${pkg?'当前为本机演示，保存与下发不连接真实设备。':'当前为本机演示，审批与下发不连接真实机器人。'}</div><div class="modal-actions"><button data-act="close">继续编辑</button><button class="primary" data-act="translation-submit" ${!issues.length&&!audioProblems.length&&changes.length&&(pkg||can('submit'))?'':'disabled'}>${pkg?'保存':'提交审核'}</button></div>`, 'translation-dialog');
   }
   document.addEventListener('input',e=>{
     const locale=e.target.dataset.translationInput;
@@ -1780,7 +2322,7 @@
     if(act==='translation-submit') {
       const nameInput=document.querySelector('[data-submit-name]');
       if(nameInput&&!nameInput.value.trim()){toast('备注必填，30 字以内');nameInput.focus();return;}
-      if(!translationIssues().length&&!audioIssues().length){closeModal();submitRelease();}
+      if(!translationIssues().length&&!audioIssues().length){closeModal();if(activePackage())saveCheckpoint();else submitRelease();}
       return;
     }
     if(!act.startsWith('translation-')||!state.translationSelection) return;
@@ -1860,7 +2402,7 @@
     state.pendingRestorePublished={context:bkey(),pageId:tpl.id,slotId:slot.id};
     openModal(`<h2>恢复已发布内容</h2><p>将 <b>${esc(tpl.name)} · ${esc(slot.label)}</b> 恢复到最近一次已发布版本。</p><p class="hint">只影响当前选中区域${slot.textSlot?'及其关联文案':''}，不会撤销其他编辑，也不会影响素材库文件。</p><div class="modal-actions"><button data-act="close">取消</button><button class="primary" data-act="confirm-restore-published">确认恢复</button></div>`, 'apply-confirm-dialog');
   }
-  function draftFingerprint(){return JSON.stringify({edits:store.edits[bkey()]||{},audio:Object.fromEntries(Object.entries(store.audio).filter(([k,v])=>k.startsWith(bkey()+'|')&&v.dirty)),assetOverrides:Object.fromEntries(Object.entries(store.assetOverrides?.[bkey()]||{}).filter(([,v])=>v.dirty))});}
+  function draftFingerprint(){return packageDraftFingerprint(bkey());}
   function saveStatus() {
     if(state.storageFailed)return '未保存 · 本机暂存失败';
     const fp=draftFingerprint();
@@ -1948,15 +2490,18 @@
 
   /* ---------------- 启动 ---------------- */
   const qs = new URLSearchParams(location.search);
-  if (D.ends.some(e => e.id === qs.get('end'))) state.end = qs.get('end');
-  if (D.models.includes(qs.get('model'))) state.model = qs.get('model');
+  const requestedPackage=store.packages.find(p=>p.id===qs.get('package'));
+  if(requestedPackage){state.packageId=requestedPackage.id;state.end=requestedPackage.end;state.model=requestedPackage.end==='mobile'?'S':requestedPackage.model;state.branch=requestedPackage.branch;ensurePackageScope(requestedPackage);}
+  if (!requestedPackage && D.ends.some(e => e.id === qs.get('end'))) state.end = qs.get('end');
+  if (!requestedPackage && D.models.includes(qs.get('model'))) state.model = qs.get('model');
   if (D.locales.some(l => l.id === qs.get('locale'))) state.locale = qs.get('locale');
-  if (D.branches.some(b => b.id === qs.get('branch'))) state.branch = qs.get('branch');
+  if (!requestedPackage && D.branches.some(b => b.id === qs.get('branch'))) state.branch = qs.get('branch');
   if (qs.get('page') && template(qs.get('page'))) state.page = qs.get('page');
   else state.page = (templatesFor(state.end)[0] || {}).id || state.page;
 
   const hash = location.hash.replace('#', '');
   if (isRoute(hash)) state.view = hash;
+  if(state.packageId&&state.view==='overview')state.view='editor';
   normalizeVersionContext(qs.has('end'));Object.assign(state,store.editorLayout||{});if(state.dockHeight)state.dockHeight=Math.max(236,state.dockHeight);restorePage();syncUrl();
   render();
   loadMedia().then(render).catch(()=>toast('本地素材存储不可用，请允许浏览器保存站点数据'));

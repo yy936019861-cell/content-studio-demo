@@ -26,6 +26,14 @@ window.APP_DATA = (() => {
     { id:'mobile/pending', name:'掌上高仙 4.6', client:'4.6.2', build:'20261021', line:'mobile', ends:['mobile'], released:'2026-10-21' }
   ];
 
+  // Actual robot software branch/version identifiers supplied by the product team.
+  // Model hints are informational only until firmware compatibility mapping is confirmed.
+  const softwareBranches = [
+    'master','tmp-s-autorefill','tmp-m6-floor-transition','tmp-11407','feature-robotplan-11407','feature-clean-interact','feature-video-audio-sync','tmp-supermarket-deployment',
+    'tmp-m4m6-automatic-partitioning','tmp-garage-auto-deploy','tmp-m4m6-charging-can','feature-robotplan-11321','feature-s-2-0-qt','develop-a6-7-h2','tmp-chedao-fugai','develop-a6-7-official',
+    'tmp-rema-blob-new','tmp-xibolai','tmp-m4-wheel-runaway-protection','feature-a6-6-fluency-tmp','feature-camera-report','tmp-m4m6-v04speaker','tmp-person-good'
+  ].map(id=>({id,name:id,kind:id==='master'||id.endsWith('-official')?'official':'development',ends:['gmind','deploy'],modelHint:id.includes('m4m6')?'M4 / M6':id.includes('m6')?'M6':id.includes('-s-')?'S':'通用 / 待确认'}));
+
   const capabilities = [
     { id: 'text.autoshrink', name: '文案自动缩放' },
     { id: 'slot.icon.tint', name: '图标着色' },
@@ -469,5 +477,5 @@ window.APP_DATA = (() => {
 
   const branchPages = Object.fromEntries(branches.map(b => [b.id, pages.filter(p=>b.ends.includes(p.end)).map(p => p.id)]));
   const branchAudio = Object.fromEntries(branches.map(b=>[b.id,b.line==='robot'?audio.map(a=>a.id):[]]));
-  return { branchAudio, branchPages, nativePreviewPages, nativeDemoAssets, mobileModels, ends, models, locales, branches, capabilities, assets, templates, pages, audio, devices, bundles, releases, audioScenes, audit };
+  return { branchAudio, branchPages, nativePreviewPages, nativeDemoAssets, mobileModels, ends, models, locales, branches, softwareBranches, capabilities, assets, templates, pages, audio, devices, bundles, releases, audioScenes, audit };
 })();
