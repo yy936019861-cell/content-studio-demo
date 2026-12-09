@@ -552,6 +552,11 @@
     if (!page) return '<div class="empty">该端没有适用于当前机型的页面</div>';
     state.page = page.id;
     const tpl = template(page.templateId);
+    if (tpl && (!state.slot || !tpl.slots.some(s => s.id === state.slot))) {
+      const first = tpl.slots.find(s => ['icon', 'mode', 'image', 'video'].includes(s.kind)) || tpl.slots[0];
+      state.slot = first ? first.id : null;
+      if (first) state.tab = first.kind === 'mode' ? 'icon' : first.kind;
+    }
     const changes = pendingChanges();
     const filtered = pages.filter(p=>p.name.toLowerCase().includes(state.pageQuery.toLowerCase()));
     return `${editorTools()}<div class="editor studio-editor ${state.rightCollapsed?'right-collapsed':''} ${state.focusPreview?'focus-preview':''} ${state.showRegions?'show-regions':''}">
@@ -651,6 +656,9 @@
     if(state.dockFilter==='favorites')list=list.filter(a=>store.favorites?.includes(a.id));
     return list;
   }
+  function dockEmpty() {
+    return `<div class="dock-empty">${svg('layers')}<span>从左侧「可替换区域」或画板选择区域</span></div>`;
+  }
   function materialDock(tpl) {
     state.dockCollapsed=false;
     const slot=tpl?.slots.find(s=>s.id===state.slot),replaceable=slot&&['icon','mode','image','video'].includes(slot.kind);
@@ -658,7 +666,7 @@
     const selected=items.some(a=>a.id===state.dockSelectedAsset)?state.dockSelectedAsset:null;
     const needsReplace=!!selected&&selected!==current;
     return `<section class="material-dock ${state.dockCollapsed?'collapsed':''}" aria-label="区域素材库" style="${state.dockCollapsed?'':'height:'+(state.dockHeight||250)+'px'}">${!state.dockCollapsed?`<div class="dock-resizer" role="separator" tabindex="0" aria-label="调整素材栏高度" aria-orientation="horizontal" aria-valuemin="236" aria-valuemax="${Math.round(window.innerHeight*.5)}" aria-valuenow="${state.dockHeight||250}"></div>`:''}<div class="dock-heading"><div><b>${replaceable?'替换素材':'本页可替换区域'}</b><span>${slot?esc(selectionName(slot)):'先选择要编辑的区域'}</span></div><div class="row">${replaceable?`<input class="search" data-act="dock-search" aria-label="搜索可替换素材" placeholder="搜索素材…" value="${esc(state.dockQuery||'')}"><button class="${needsReplace?'primary':'quiet'} apply-selected-asset-button" data-act="apply-selected-asset" data-asset="${esc(selected||'')}" ${can('edit')&&!state.comparePublished?'':'disabled'}>${svg('check')} 应用替换</button><button class="quiet small dock-upload-button" data-act="upload-open" aria-label="上传素材并替换当前区域" title="上传素材并替换当前区域" ${can('edit')&&!state.comparePublished?'':'disabled'}>${svg('upload')} 上传素材</button>`:''}<button class="quiet small dock-collapse-button" data-act="dock-toggle" aria-label="${state.dockCollapsed?'展开':'收起'}素材库" title="${state.dockCollapsed?'展开':'收起'}素材库" aria-expanded="${!state.dockCollapsed}">${state.dockCollapsed?'展开':'收起'}</button></div></div>
-      ${!state.dockCollapsed?`${replaceable?`<div class="dock-filters">${[['all','兼容素材'],['current','当前使用'],['recent','最近上传'],['favorites','收藏']].map(([id,label])=>`<button data-act="dock-filter" data-filter="${id}" aria-pressed="${(state.dockFilter||'all')===id}">${label}</button>`).join('')}</div>`:''}<div class="dock-cards">${replaceable?(items.map(a=>`<div class="dock-item"><button class="dock-asset ${a.id===selected?'selected':''} ${a.id===current?'is-current':''}" data-act="dock-select-asset" data-asset="${a.id}" aria-pressed="${a.id===selected}" title="选择 ${esc(assetLabel(a))}"><span class="dock-thumbnail">${assetBlob(a.id)?(a.kind==='video'?`<video muted preload="metadata" src="${assetBlob(a.id)}"></video>`:`<img src="${assetBlob(a.id)}" alt="">`):a.src?`<img src="${esc(a.src)}" alt="">`:svg(a.glyph||a.kind)}</span><b>${esc(assetLabel(a))}</b><small>${a.id===current?'当前正在使用':a.id===selected?'已选为候选':a.nativeCaseOnly?'原型示例素材':a.custom?'已上传素材':'可用素材'}</small></button><button class="favorite-button" data-act="favorite-asset" data-asset="${a.id}" aria-label="收藏 ${esc(assetLabel(a))}" aria-pressed="${!!store.favorites?.includes(a.id)}">${store.favorites?.includes(a.id)?'★':'☆'}</button></div>`).join('')||'<p class="hint">没有匹配素材，可以上传替换。</p>'):(tpl?tpl.slots.map(s=>`<button class="dock-asset ${s.id===state.slot?'selected':''}" data-act="select-slot" data-slot="${s.id}" data-hover-slot="${s.id}"><span class="dock-thumbnail">${svg(s.kind==='text'?'globe':assetOf(value(tpl.id,s))?.glyph||s.kind)}</span><b>${esc(s.label)}</b><small>${kindName(s.kind)}</small></button>`).join(''):'<p class="hint">当前案例没有可配置区域</p>')}</div>`:''}</section>`;
+      ${!state.dockCollapsed?`${replaceable?`<div class="dock-filters">${[['all','兼容素材'],['current','当前使用'],['recent','最近上传'],['favorites','收藏']].map(([id,label])=>`<button data-act="dock-filter" data-filter="${id}" aria-pressed="${(state.dockFilter||'all')===id}">${label}</button>`).join('')}</div>`:''}<div class="dock-cards">${replaceable?(items.map(a=>`<div class="dock-item"><button class="dock-asset ${a.id===selected?'selected':''} ${a.id===current?'is-current':''}" data-act="dock-select-asset" data-asset="${a.id}" aria-pressed="${a.id===selected}" title="选择 ${esc(assetLabel(a))}"><span class="dock-thumbnail">${assetBlob(a.id)?(a.kind==='video'?`<video muted preload="metadata" src="${assetBlob(a.id)}"></video>`:`<img src="${assetBlob(a.id)}" alt="">`):a.src?`<img src="${esc(a.src)}" alt="">`:svg(a.glyph||a.kind)}</span><b>${esc(assetLabel(a))}</b><small>${a.id===current?'当前正在使用':a.id===selected?'已选为候选':a.nativeCaseOnly?'原型示例素材':a.custom?'已上传素材':'可用素材'}</small></button><button class="favorite-button" data-act="favorite-asset" data-asset="${a.id}" aria-label="收藏 ${esc(assetLabel(a))}" aria-pressed="${!!store.favorites?.includes(a.id)}">${store.favorites?.includes(a.id)?'★':'☆'}</button></div>`).join('')||'<p class="hint">没有匹配素材，可以上传替换。</p>'):(tpl?dockEmpty():'<p class="hint">当前案例没有可配置区域</p>')}</div>`:''}</section>`;
   }
 
   function inspector(tpl) {
