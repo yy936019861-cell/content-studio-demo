@@ -419,7 +419,7 @@
     { id: 'settings', name: '设置', icon: 'gear' }
   ];
 
-  const GLOBAL_CATALOG_VIEWS=['global-assets','global-lexicon','global-audio','global-knowledge'];
+  const GLOBAL_CATALOG_VIEWS=['global-assets','global-lexicon','global-audio','global-knowledge','global-history'];
   const ROUTES = VIEWS.concat([{ id: 'editor' }, { id: 'select' }, { id: 'i18n' }, { id: 'drafts' }, { id:'lexicon' }, { id:'knowledge' },...GLOBAL_CATALOG_VIEWS.map(id=>({id}))]);
   const isRoute = id => ROUTES.some(r => r.id === id);
 
@@ -427,7 +427,7 @@
     const end = D.ends.find(e => e.id === state.end);
     if (state.view === 'editor') return editorHeader();
     if(['overview','select'].includes(state.view))return `<header class="top entry-top"><div class="wordmark"><span class="studio-monogram">C</span>Content Studio<span>内容资产管理</span></div><div class="entry-top-meta"><span class="prototype-tag">交互原型</span><span class="user-chip">L</span><span>内容包工作台</span></div></header>`;
-    if(GLOBAL_CATALOG_VIEWS.includes(state.view)){const title=({ 'global-assets':'素材库','global-lexicon':'全局词库','global-audio':'音频','global-knowledge':'知识文档'})[state.view];return `<header class="top global-catalog-header"><div class="wordmark" data-act="view" data-view="overview" role="button" tabindex="0"><span class="studio-monogram">C</span>Content Studio<span>全局内容资产</span></div><span class="tag gray">${title} · 跨应用端</span><span class="tag">示例数据</span></header>`;}
+    if(GLOBAL_CATALOG_VIEWS.includes(state.view)){const title=({ 'global-assets':'素材库','global-lexicon':'全局词库','global-audio':'音频','global-knowledge':'知识文档','global-history':'版本记录'})[state.view];return `<header class="top global-catalog-header"><div class="wordmark" data-act="view" data-view="overview" role="button" tabindex="0"><span class="studio-monogram">C</span>Content Studio<span>全局内容资产</span></div><span class="tag gray">${title} · 跨应用端</span>${state.view==='global-history'?'':'<span class="tag">示例数据</span>'}</header>`;}
     if(activePackage())return `<header class="top package-context-header"><button class="quiet package-back-button" data-act="package-list">${svg('back')} 内容包列表</button><div class="package-context-title"><b>${esc(activePackage().name)}</b><span>${esc(packageEndName(activePackage().end))} · ${esc(packageModelName(activePackage()))} · 机端版本 ${esc((activePackage().clientVersions||[]).join('、')||'待配置')}</span></div><span class="package-version-chip">内容包 v${packageDisplayVersion(activePackage())}</span>${packageGlobalActions(activePackage())}</header>`;
     const versionLabel='内容包 v'+bundle().version;
     const contextTag=state.end==='mobile'?'掌上高仙 · App 版本待确认':`${end.name} · ${contextLabel()} · ${branchName()}`;
@@ -443,11 +443,11 @@
 
   function rail() {
     if(['overview',...GLOBAL_CATALOG_VIEWS].includes(state.view)){
-      const items=[['overview','工作台','box'],['global-assets','素材库','image'],['global-lexicon','全局词库','globe'],['global-audio','音频','audio'],['global-knowledge','知识文档','layers']];
+      const items=[['overview','工作台','box'],['global-assets','素材库','image'],['global-lexicon','全局词库','globe'],['global-audio','音频','audio'],['global-knowledge','知识文档','layers'],['global-history','版本记录','clock']];
       return `<nav class="rail global-rail" aria-label="全局内容导航">${items.map(([id,name,icon])=>`<button data-act="view" data-view="${id}" class="${state.view===id?'active':''}" ${id==='overview'?'aria-current="page"':''}>${svg(icon)}<span>${name}</span></button>`).join('')}<div class="avatar">lin</div></nav>`;
     }
     if(['select','drafts','settings'].includes(state.view))return '';
-    const items=activePackage()?[['editor','UI 素材位','device'],['assets','素材库','image'],['audio','机器人音频','audio'],['lexicon','词库','globe'],['knowledge','知识文档','layers'],['publish','版本记录','clock']]:[['editor','UI','device'],['audio','音频','audio'],['assets','素材库','image']];
+    const items=activePackage()?[['editor','UI 素材位','device'],['assets','素材库','image'],['audio','机器人音频','audio'],['lexicon','词库','globe'],['knowledge','知识文档','layers']]:[['editor','UI','device'],['audio','音频','audio'],['assets','素材库','image']];
     return `<nav class="rail package-rail" aria-label="内容包工作区导航"><button data-act="package-list" title="返回内容包列表">${svg('back')}<span>内容包</span></button>${items.map(([id,name,icon])=>`<button data-act="view" data-view="${id}" class="${state.view===id?'active':''}" ${id==='audio'&&state.end==='mobile'?'disabled title="掌上高仙内容包暂未配置机器人音频"':''}>${svg(icon)}<span>${name}</span></button>`).join('')}</nav>`;
   }
 
@@ -568,7 +568,7 @@
         </section>
       <aside class="right">${tpl?materialDock(tpl)+inspector(tpl):pageInfo(page)}</aside>
     </div>
-    <footer class="studio-footer"><span class="draft-indicator">● <span data-save-label>${saveStatus()}</span><small>${pkg?'仅保存到当前内容包':'保存不会更新设备'}</small></span><span>${tpl?`${tpl.designWidth||1024} × ${Math.round((tpl.designWidth||1024)/tpl.ratio)} · `:''}<span data-zoom-label>适应画板</span></span><div class="row"><button class="quiet small" data-act="translation-center">${svg('globe')} 翻译待办 <span data-translation-count>${translationIssues().length||''}</span></button><button class="small" data-act="view" data-view="publish">${pkg?'版本记录':'发布中心'}</button></div></footer>`;
+    <footer class="studio-footer"><span class="draft-indicator">● <span data-save-label>${saveStatus()}</span><small>${pkg?'仅保存到当前内容包':'保存不会更新设备'}</small></span><span>${tpl?`${tpl.designWidth||1024} × ${Math.round((tpl.designWidth||1024)/tpl.ratio)} · `:''}<span data-zoom-label>适应画板</span></span><div class="row"><button class="quiet small" data-act="translation-center">${svg('globe')} 翻译待办 <span data-translation-count>${translationIssues().length||''}</span></button><button class="small" data-act="view" data-view="publish">${pkg?'本包版本记录':'发布中心'}</button></div></footer>`;
   }
 
   function refreshDirty() {
@@ -749,10 +749,10 @@
     const records = base.filter(r => ['completed','failed','rolledback'].includes(r.status));
     const list = (tab === 'records' ? records : active).slice().reverse();
     const tabs = `<div class="seg view-tabs"><button data-act="publish-tab" data-tab="releases" class="${tab==='releases'?'on':''}">${pkg?'待下发':'发布单'}</button><button data-act="publish-tab" data-tab="records" class="${tab==='records'?'on':''}">${pkg?'历史版本':'发布记录'}</button><button data-act="publish-tab" data-tab="audit" class="${tab==='audit'?'on':''}">${pkg?'操作记录':'审计'}</button></div>`;
-    if (tab === 'audit') return `<div class="toolbar"><div class="row spread"><div class="row"><h1>${pkg?'版本记录':'发布中心'}</h1>${tabs}</div></div></div>` + auditView();
+    if (tab === 'audit') return `<div class="toolbar"><div class="row spread"><div class="row"><h1>${pkg?'本包版本记录':'发布中心'}</h1>${tabs}</div></div></div>` + auditView();
     const rel = list.find(r => r.id === state.releaseId) || list[0];
     return `<div class="toolbar"><div class="row spread">
-        <div class="row"><h1>${pkg?'版本记录':'发布中心'}</h1>${tabs}</div>
+        <div class="row"><h1>${pkg?'本包版本记录':'发布中心'}</h1>${tabs}</div>
         <div class="row"><button class="quiet small" data-act="${pkg?'package-list':'view'}" ${pkg?'':'data-view="overview"'}>${pkg?'返回内容包列表':'返回首页'}</button>${pkg?'':`<button data-act="new-release" ${pendingChanges().length ? '' : 'disabled'}>${svg('plus')} 用当前改动建发布单</button>`}</div></div>
       ${contextBar()}
     </div>
@@ -1102,6 +1102,24 @@
     const textCount=all.filter(x=>x.hasText).length,audioCount=all.filter(x=>x.hasAudio).length;
     const preview=localeFilter==='all'?visible:all.filter(x=>x.id===localeFilter);
     return `<div class="global-language-cell"><b>文案 ${textCount}/${total} · 音频 ${audioCount}/${total}</b><div class="global-language-chips">${preview.map(l=>`<i class="${l.hasText&&l.hasAudio?'complete':'missing'}" title="${esc(l.name)}：${l.hasText?'有文案':'缺文案'} / ${l.hasAudio?'有音频':'缺音频'}">${esc(l.short)} ${l.hasText?'文':'—'}${l.hasAudio?'音':'—'}</i>`).join('')}${localeFilter==='all'&&total>5?`<i class="more">+${total-5}</i>`:''}</div><button class="global-lexicon-edit" data-act="edit-global-audio" data-id="${esc(row.id)}">查看 / 编辑各语种文案</button></div>`;
+  }
+  function viewGlobalHistory() {
+    const rows=[...store.releases].sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
+    const label=s=>({review:'待下发',approved:'待下发',rolling:'下发中',completed:'已完成',failed:'下发失败',paused:'已暂停',rolledback:'已回滚'}[s]||s);
+    const body=rows.map(r=>{
+      const pkg=store.packages.find(p=>p.id===r.packageId);
+      const targets=(r.targets||[]).length;
+      return `<tr>
+        <td><div class="global-item-name"><b>${esc(pkg?.name||r.title||r.id)}</b><small>${esc(r.id)}${pkg?' · '+esc(packageEndName(pkg.end))+' / '+esc(packageModelName(pkg)):''}</small></div></td>
+        <td><span class="package-version">v${esc(r.from)} → v${esc(r.to)}</span></td>
+        <td><span class="package-status ${r.status==='completed'?'completed':r.status==='failed'?'draft':'pending'}">${esc(label(r.status))}</span></td>
+        <td>${targets} 台</td>
+        <td class="small muted">${esc((r.at||'').slice(0,16))}</td>
+        <td><button class="package-open-button" data-act="open-release" data-release="${esc(r.id)}">查看 ${svg('arrow')}</button></td>
+      </tr>`;
+    }).join('');
+    return `<div class="content global-history"><header class="package-list-heading"><div><div class="entry-eyebrow">RELEASE HISTORY</div><h1>版本记录</h1><p>所有内容包的下发记录，按时间倒序；点击查看当时的设备回执。</p></div></header>
+      <div class="table-wrap"><table><thead><tr><th>内容包</th><th>内容版本</th><th>状态</th><th>目标设备</th><th>时间</th><th></th></tr></thead><tbody>${body||'<tr><td colspan="6"><div class="package-empty">还没有下发记录。</div></td></tr>'}</tbody></table></div></div>`;
   }
   function viewGlobalCatalog(kind) {
     const config={assets:{title:'素材库',eyebrow:'GLOBAL ASSETS',description:'跨应用端统一管理素材源文件；查看版本、来源端、适用机型与引用情况。'},lexicon:{title:'全局词库',eyebrow:'GLOBAL LEXICON',description:'跨端共享的术语与多语言词条，查看词条版本、来源端和引用位置。'},audio:{title:'音频',eyebrow:'GLOBAL AUDIO',description:'统一查看机器人音频条目、文案/音频版本、适用机型与使用状态。'},knowledge:{title:'知识文档',eyebrow:'GLOBAL KNOWLEDGE',description:'跨端知识文档统一登记，跟踪版本、来源端、语种和引用情况。'}}[kind];
@@ -1538,6 +1556,7 @@
     else if (state.view === 'global-assets') html = viewGlobalCatalog('assets');
     else if (state.view === 'global-lexicon') html = viewGlobalCatalog('lexicon');
     else if (state.view === 'global-audio') html = viewGlobalCatalog('audio');
+    else if (state.view === 'global-history') html = viewGlobalHistory();
     else if (state.view === 'global-knowledge') html = viewGlobalCatalog('knowledge');
     else if (state.view === 'select') html = viewSelect();
     else if (state.view === 'assets') html = viewAssets();
