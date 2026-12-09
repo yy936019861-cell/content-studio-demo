@@ -553,3 +553,42 @@ dialog p{font-size:12.5px;color:#6b7890}
   .package-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
   .package-list-page,.global-catalog-page,.global-history{padding:20px 18px 36px}
 }
+
+/* 包内顶栏：主行 + 上下文行 */
+.package-context-header{height:auto;min-height:70px;flex-wrap:wrap;padding:10px 24px;row-gap:8px;align-content:center}
+.package-context-main{display:flex;align-items:center;gap:14px;width:100%;min-width:0}
+.package-context-main .package-context-title{display:flex;flex-direction:column;gap:2px;min-width:0}
+.package-context-main .package-context-title b{font-size:15px;font-weight:650;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.package-context-main .package-context-title span{font-size:11px;color:#8a97a9}
+.package-context-main .package-global-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+.package-context-sub{display:flex;align-items:center;gap:14px;width:100%;padding-top:8px;border-top:1px solid var(--line-soft);font-size:12px;color:#6b7890}
+.package-context-sub label{display:flex;align-items:center;gap:6px;font-size:11px;color:#8a97a9}
+.package-context-sub select{height:30px;font-size:12px;min-width:88px}
+.package-context-sub .package-completeness{color:#3859d6;font-weight:600;margin-left:4px}
+
+/* 列表：覆盖范围 / 内容 两列合并展示 */
+.pkg-scope,.pkg-content{display:flex;flex-direction:column;gap:3px;min-width:0}
+.pkg-scope b{font-size:12.5px;color:#233552;font-weight:600}
+.pkg-scope .package-client-version{font-size:11.5px}
+.pkg-scope small{font-size:10.5px;color:#8a97a9}
+.pkg-content .package-version{font-size:13px}
+.pkg-content .package-languages{display:flex;gap:4px;flex-wrap:wrap}
+.package-table td{padding-top:12px;padding-bottom:12px}
+
+/* 替换素材：按需展开 */
+.material-dock.compact,.right .material-dock.compact{height:auto!important;min-height:0;padding-bottom:14px}
+.dock-current{font-size:12px;color:#8a97a9;padding:2px 0 6px}
+.dock-current b{color:var(--ink);font-weight:600}
+.dock-filters[hidden],.dock-cards[hidden],.dock-current[hidden]{display:none}
+
+/* 编辑器顶栏两级结构 */
+.studio-header.package-editor-header{height:auto;min-height:70px;flex-wrap:wrap;padding:10px 24px;row-gap:8px;align-content:center}
+.pe-main{display:flex;align-items:center;gap:18px;width:100%;min-width:0}
+.pe-main .studio-path{flex:1;min-width:0}
+.pe-main .studio-header-actions{margin-left:auto}
+.pe-sub{display:flex;align-items:center;gap:14px;width:100%;padding-top:8px;border-top:1px solid var(--line-soft);font-size:12px;color:#6b7890}
+.pe-sub label{display:flex;align-items:center;gap:6px;font-size:11px;color:#8a97a9}
+.pe-sub select{height:30px;font-size:12px;min-width:86px}
+.pe-completeness{color:#3859d6;font-weight:600}
+.material-dock .dock-filters[hidden],.material-dock .dock-cards[hidden]{display:none!important}
+.material-dock.compact .dock-filters,.material-dock.compact .dock-cards{display:none!important}
