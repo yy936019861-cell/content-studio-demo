@@ -1006,7 +1006,7 @@
   function packageLexiconView() {
     const pkg=activePackage(),entries=DEMO_LEXICON_ENTRIES.filter(row=>store.globalCatalogMeta?.[globalMetaKey('lexicon',row.id)]?.status!=='deprecated'),locales=pkg?.languages||['zh-Hans','en'];
     const snapshot=ensurePackageLexiconSnapshot(pkg),sync=packageLexiconSyncChanges(pkg),total=entries.length*locales.length,filled=entries.reduce((sum,row)=>sum+locales.filter(l=>!!packageLexiconText(pkg,row,l).trim()).length,0);
-    return `<div class="package-subpage"><header><div><span class="entry-eyebrow">PACKAGE DICTIONARY</span><h1>词库</h1><p>随当前内容包启用语种打包；可查看各语言文案和缺译，使用全局词库快照 v${snapshot.globalVersion}。</p></div><span class="tag gray">内容包 v${packageDisplayVersion(pkg)}</span></header><section class="package-subpage-panel"><div class="package-subpage-heading"><div><h2>本包词条与语言覆盖</h2><span>${entries.length} 个词条 · ${locales.length} 种语种 · 覆盖 ${total?Math.round(filled/total*100):0}%</span></div><button class="package-sync-button" data-act="sync-package-lexicon" ${sync.count?'':'disabled'}>${store.packageLexiconDirty[pkg.scopeKey]?'已同步 · 待保存':sync.count?`同步全局更新 · ${sync.count}`:'已是最新'}</button></div><div class="table-wrap"><table><thead><tr><th>词条 ID</th><th>简体中文</th>${locales.filter(l=>l!=='zh-Hans').map(l=>`<th>${esc(localeName(l))}</th>`).join('')}<th>词条版本</th></tr></thead><tbody>${entries.map(row=>`<tr><td class="mono">${esc(row.id)}</td><td><b>${esc(packageLexiconText(pkg,row,'zh-Hans'))}</b></td>${locales.filter(l=>l!=='zh-Hans').map(l=>`<td>${packageLexiconText(pkg,row,l)?esc(packageLexiconText(pkg,row,l)):'<span class="locale-missing">缺译</span>'}</td>`).join('')}<td><span class="global-version-tag">v${snapshot.versions?.[row.id]||row.version}</span></td></tr>`).join('')}</tbody></table></div></section><div class="package-info-callout">${svg('globe')}<span>内容包固定自己的词库译文快照。修改全局词库不会静默改写已创建的内容包；点击“同步全局更新”后保存，才会纳入新的包版本。</span></div></div>`;
+    return `<div class="package-subpage"><header><div><span class="entry-eyebrow">PACKAGE DICTIONARY</span><h1>词库</h1><p>随当前内容包启用语种打包；可查看各语言文案和缺译，使用全局词库快照 v${snapshot.globalVersion}。</p></div><span class="tag gray">内容包 v${packageDisplayVersion(pkg)}</span></header><section class="package-subpage-panel"><div class="package-subpage-heading"><div><h2>本包词条与语言覆盖</h2><span>${entries.length} 个词条 · ${locales.length} 种语种 · 覆盖 ${total?Math.round(filled/total*100):0}%</span></div><button class="package-sync-button" data-act="sync-package-lexicon" ${sync.count?'':'disabled'}>${store.packageLexiconDirty[pkg.scopeKey]?'已同步 · 待保存':sync.count?`同步全局更新 · ${sync.count}`:'已是最新'}</button></div><div class="table-wrap"><table><thead><tr><th>词条 ID</th><th>简体中文</th>${locales.filter(l=>l!=='zh-Hans').map(l=>`<th>${esc(localeName(l))}</th>`).join('')}<th>词条版本</th><th></th></tr></thead><tbody>${entries.map(row=>`<tr><td class="mono">${esc(row.id)}</td><td><b>${esc(packageLexiconText(pkg,row,'zh-Hans'))}</b></td>${locales.filter(l=>l!=='zh-Hans').map(l=>`<td>${packageLexiconText(pkg,row,l)?esc(packageLexiconText(pkg,row,l)):'<span class="locale-missing">缺译</span>'}</td>`).join('')}<td><span class="global-version-tag">v${snapshot.versions?.[row.id]||row.version}</span></td><td><button class="quiet small" data-act="edit-package-lexicon" data-id="${esc(row.id)}">编辑</button></td></tr>`).join('')}</tbody></table></div></section><div class="package-info-callout">${svg('globe')}<span>内容包固定自己的词库译文快照。修改全局词库不会静默改写已创建的内容包；点击“同步全局更新”后保存，才会纳入新的包版本。</span></div></div>`;
   }
 
   function packageKnowledgeView() {
@@ -1123,11 +1123,21 @@
     const row=globalCatalogRows(kind).find(item=>item.id===id);if(!row)return;
     openModal(`<h2>引用位置 · ${esc(row.title)}</h2><p class="muted">${esc(row.id)} · v${esc(row.version)}</p><div class="usage-list">${(row.references||[]).map(label=>`<div class="usage-row"><span>${esc(label)}</span></div>`).join('')||'<p class="hint">当前没有检测到引用。</p>'}</div><div class="modal-actions"><button data-act="close">关闭</button></div>`,'global-reference-dialog');
   }
+  function lexiconEditorHTML(opts) {
+    const {title,subtitle,sourceText,locales,current,saveAct,saveId,hint} = opts;
+    return `<h2>${esc(title)}</h2><p class="muted">${esc(subtitle)}</p><div class="global-lexicon-source"><span>源文案 · 简体中文</span><b>${esc(sourceText)}</b></div><div class="global-lexicon-editor-list">${locales.map(locale=>`<label class="global-lexicon-editor-row"><span><b>${esc(locale.name)}</b><small>${esc(locale.id)}</small></span><textarea rows="2" data-global-lexicon-locale="${locale.id}" aria-label="${esc(locale.name)}译文" dir="${locale.id==='ar'?'rtl':'auto'}" placeholder="填写 ${esc(locale.name)} 译文">${esc(current[locale.id]||'')}</textarea><i class="${current[locale.id]?'complete':'missing'}">${current[locale.id]?'已配置':'缺译'}</i></label>`).join('')}</div><p class="hint">${esc(hint)}</p><div class="modal-actions"><button data-act="close">取消</button><button class="primary" data-act="${saveAct}" data-id="${esc(saveId)}">保存译文</button></div>`;
+  }
   function openGlobalLexiconEditor(id) {
-    const entry=DEMO_LEXICON_ENTRIES.find(x=>x.id===id);if(!entry)return;
-    state.pendingGlobalLexicon=id;
-    const current={...entry.texts,...(store.globalLexiconOverrides?.[id]||{})},meta=store.globalCatalogMeta[globalMetaKey('lexicon',id)]||{};
-    openModal(`<h2>编辑多语言词条</h2><p class="muted">${esc(entry.id)} · 全局词库 v${meta.version||entry.version} · 来源 ${entry.sourceEnds.map(globalEndLabel).join(' / ')}</p><div class="global-lexicon-source"><span>源文案 · 简体中文</span><b>${esc(entry.zh)}</b></div><div class="global-lexicon-editor-list">${D.locales.filter(l=>l.id!=='zh-Hans').map(locale=>`<label class="global-lexicon-editor-row"><span><b>${esc(locale.name)}</b><small>${esc(locale.id)}</small></span><textarea rows="2" data-global-lexicon-locale="${locale.id}" aria-label="${esc(locale.name)}译文" dir="${locale.id==='ar'?'rtl':'auto'}" placeholder="填写 ${esc(locale.name)} 译文">${esc(current[locale.id]||'')}</textarea><i class="${current[locale.id]?'complete':'missing'}">${current[locale.id]?'已配置':'缺译'}</i></label>`).join('')}</div><p class="hint">保存会新增全局词条版本；已有内容包保持自己的词库快照，不会被静默改写。</p><div class="modal-actions"><button data-act="close">取消</button><button class="primary" data-act="save-global-lexicon" data-id="${esc(id)}">保存译文</button></div>`,'global-lexicon-dialog');
+    const entry=DEMO_LEXICON_ENTRIES.find(e=>e.id===id);if(!entry)return;
+    const meta=store.globalCatalogMeta?.[globalMetaKey('lexicon',id)]||{},current=store.globalLexiconOverrides?.[id]||entry.texts||{};
+    openModal(lexiconEditorHTML({title:'编辑多语言词条',subtitle:`${entry.id} · 全局词库 v${meta.version||entry.version} · 来源 ${entry.sourceEnds.map(globalEndLabel).join(' / ')}`,sourceText:entry.zh,locales:D.locales.filter(l=>l.id!=='zh-Hans'),current,saveAct:'save-global-lexicon',saveId:id,hint:'保存会新增全局词条版本；已有内容包保持自己的词库快照，不会被静默改写。'}),'global-lexicon-dialog');
+  }
+  function openPackageLexiconEditor(id) {
+    const pkg=activePackage();if(!pkg)return;
+    const entry=DEMO_LEXICON_ENTRIES.find(e=>e.id===id);if(!entry)return;
+    const snapshot=ensurePackageLexiconSnapshot(pkg),current=snapshot.translations?.[id]||{};
+    const locales=D.locales.filter(l=>(pkg.languages||[]).includes(l.id)&&l.id!=='zh-Hans');
+    openModal(lexiconEditorHTML({title:'编辑内容包词条',subtitle:`${entry.id} · 内容包 v${packageDisplayVersion(pkg)} · 仅影响本包` ,sourceText:entry.zh,locales,current,saveAct:'save-package-lexicon-edit',saveId:id,hint:'只写入当前内容包的词库快照；保存后进入待下发，不影响全局词库和其他内容包。'}),'global-lexicon-dialog');
   }
   function saveGlobalLexicon(id) {
     const entry=DEMO_LEXICON_ENTRIES.find(x=>x.id===id);if(!entry)return;
@@ -1231,13 +1241,13 @@
     const tabs = `<div class="seg view-tabs"><button data-act="asset-tab" data-tab="library" class="${tab==='library'?'on':''}">素材</button><button data-act="asset-tab" data-tab="spec" class="${tab==='spec'?'on':''}">规范</button></div>`;
     const head = `<div class="toolbar"><div class="row spread"><div class="row"><h1>素材库</h1>${tabs}</div><div class="row">${tab==='library'?'<button data-act="view" data-view="editor">返回页面</button><button class="primary" data-act="library-upload">上传素材</button>':''}</div></div>${tab==='library'?contextBar({locale:false}):''}</div>`;
     if (tab==='spec') return head + specView();
-    return head + `<div class="content"><div class="row asset-library-filters"><input class="search" data-act="q" aria-label="搜索素材" placeholder="搜索素材名称" value="${esc(state.q)}">${state.end==='mobile'?`<label class="asset-model-scope">适用型号<select data-asset-model aria-label="按机器人型号筛选素材"><option value="all">全部型号</option>${D.mobileModels.map(m=>`<option value="${esc(m)}" ${state.assetModelFilter===m?'selected':''}>${esc(m)}</option>`).join('')}</select></label>`:''}${['all','image','icon','video','audio'].map(k=>`<button data-act="library-filter" data-kind="${k}" class="${(state.libraryType||'all')===k?'primary':''}">${({all:'全部',image:'图片',icon:'图标',video:'视频',audio:'音频'})[k]}</button>`).join('')}</div><div class="library-grid">${list.map(assetLibraryCard).join('')||'<div class="empty">暂无匹配素材，可以先上传。</div>'}</div></div>`;
+    return head + `<div class="content"><div class="row asset-library-filters"><input class="search" data-act="q" aria-label="搜索素材" placeholder="搜索素材名称" value="${esc(state.q)}">${state.end==='mobile'?`<label class="asset-model-scope">适用型号<select data-asset-model aria-label="按机器人型号筛选素材"><option value="all">全部型号</option>${D.mobileModels.map(m=>`<option value="${esc(m)}" ${state.assetModelFilter===m?'selected':''}>${esc(m)}</option>`).join('')}</select></label>`:''}${['all','image','icon','video'].map(k=>`<button data-act="library-filter" data-kind="${k}" class="${(state.libraryType||'all')===k?'primary':''}">${({all:'全部',image:'图片',icon:'SVG',video:'视频'})[k]}</button>`).join('')}</div><div class="library-grid">${list.map(assetLibraryCard).join('')||'<div class="empty">暂无匹配素材，可以先上传。</div>'}</div></div>`;
   }
 
   /* ---------------- 视图：素材库 ---------------- */
   /* ---------- 上传素材 ---------- */
   async function importFile(file, kind) {
-    if (!file || !/^(image\/(png|jpeg|webp)|video\/(mp4|webm)|audio\/)/.test(file.type)) throw new Error('请选择 PNG、JPG、WebP、MP4、WebM 或音频文件');
+    if (!file || !/^(image\/(png|jpeg|webp|svg\+xml)|video\/(mp4|webm)|audio\/)/.test(file.type)) throw new Error('请选择 PNG、JPG、WebP、SVG、MP4、WebM 或音频文件');
     const capMB = kind === 'video' ? (store.settings?.videoMaxMB || 50) : (store.settings?.imageMaxMB || 5);
     if (file.size > capMB * 1024 * 1024) throw new Error('单个素材请小于 ' + capMB + ' MB');
     const scope=bkey(), model=state.end==='mobile'?null:state.model;
@@ -1595,7 +1605,19 @@
     if(act==='global-page'){state.globalPage=Math.max(1,Number(el.dataset.page)||1);render();return;}
     if(act==='global-references'){showGlobalReferences(el.dataset.kind,el.dataset.id);return;}
     if(act==='global-status-toggle'){toggleGlobalCatalogStatus(el.dataset.kind,el.dataset.id);return;}
+    if(act==='edit-package-lexicon'){openPackageLexiconEditor(el.dataset.id);return;}
     if(act==='edit-global-lexicon'){openGlobalLexiconEditor(el.dataset.id);return;}
+    if(act==='save-package-lexicon-edit'){
+      const pkg=activePackage();if(!pkg){closeModal();return;}
+      const key=pkg.scopeKey||packageScopeKey(pkg),id=el.dataset.id;
+      const base=ensurePackageLexiconSnapshot(pkg);
+      const snapshot=clone(base);snapshot.translations=snapshot.translations||{};snapshot.translations[id]=snapshot.translations[id]||{};
+      modal.querySelectorAll('[data-global-lexicon-locale]').forEach(input=>{snapshot.translations[id][input.dataset.globalLexiconLocale]=input.value.trim();});
+      if(!store.packageLexiconDirty[key])store.packageLexiconBase[key]=clone(base);
+      store.packageLexiconSnapshots[key]=snapshot;store.packageLexiconDirty[key]=true;
+      store.packageAudit.unshift({packageId:pkg.id,actor:ROLES.find(r=>r.id===state.role)?.name||state.role,at:new Date().toISOString(),action:'编辑内容包词条',detail:id,result:'未保存'});
+      closeModal();save();render();toast('已保存到内容包草稿，记得保存并下发');return;
+    }
     if(act==='save-global-lexicon'){saveGlobalLexicon(el.dataset.id);return;}
     if(act==='edit-global-audio'){openGlobalAudioEditor(el.dataset.id);return;}
     if(act==='save-global-audio'){saveGlobalAudio(el.dataset.id);return;}

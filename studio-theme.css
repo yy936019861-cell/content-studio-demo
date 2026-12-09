@@ -451,3 +451,17 @@ body{background:var(--surface);-webkit-font-smoothing:antialiased}button,input,s
 .package-deploy-sn small{display:block;margin-top:6px;font-size:11px;color:#8a97a9}
 
 .package-completeness{color:#3859d6;font-weight:600}
+
+/* 多语言词条编辑弹窗 */
+.global-lexicon-source{display:flex;align-items:baseline;gap:10px;background:#f7f9fc;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:12px 0 14px}
+.global-lexicon-source span{font-size:11px;color:#8a97a9;white-space:nowrap}
+.global-lexicon-source b{font-size:14px;color:var(--ink);font-weight:600}
+.global-lexicon-editor-list{display:flex;flex-direction:column;gap:8px;max-height:44vh;overflow:auto;padding-right:4px}
+.global-lexicon-editor-row{display:grid;grid-template-columns:110px minmax(0,1fr) 48px;align-items:center;gap:12px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0}
+.global-lexicon-editor-row>span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.global-lexicon-editor-row b{font-size:12px;font-weight:600;color:var(--ink)}
+.global-lexicon-editor-row small{font-size:10px;color:#8a97a9}
+.global-lexicon-editor-row textarea{width:100%;min-height:44px;max-height:72px;font-size:12px;line-height:1.6;padding:7px 9px}
+.global-lexicon-editor-row i{font-style:normal;font-size:10px;text-align:right;white-space:nowrap}
+.global-lexicon-editor-row i.complete{color:#15803d}
+.global-lexicon-editor-row i.missing{color:#b45309}
