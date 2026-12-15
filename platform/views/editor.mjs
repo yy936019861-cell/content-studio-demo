@@ -89,7 +89,7 @@ export function editor(db, id, ui, native) {
       }
       if (peers.length) inspector += `<details class="scope-impact" open><summary>场景影响</summary><p>继承本次修改：${esc(inherits.join("、") || "无")}</p><p>保留独立覆盖：${esc(overrides.join("、") || "无")}</p></details>`;
     }
-    inspector += `<dl class="slot-identity"><dt>资源位</dt><dd><code>${esc(c.end + "/" + key)}</code></dd>${a ? `<dt>素材修订</dt><dd>R${esc(a.revision)}</dd>` : ""}</dl>`;
+    inspector += `<details class="resource-info"><summary>资源编号与修订</summary><dl class="slot-identity"><dt>资源位</dt><dd><code>${esc(c.end + "/" + key)}</code></dd>${a ? `<dt>素材修订</dt><dd>R${esc(a.revision)}</dd>` : ""}</dl></details>`;
     if (ui.compare) inspector += "<p>正在查看修改前内容</p>";
     else if (slot.kind === "text")
       inspector += `<form data-form="slot" data-configuration="${id}" data-profile="${own.id}" data-page="${ui.page}" data-slot="${slot.id}"><label>显示文案 · ${esc(db.locales.find((l) => l.id === ui.locale)?.name || ui.locale)}<textarea name="text" rows="4" required>${esc(slot.text?.[ui.locale] || "")}</textarea></label><button type="submit" class="primary">保存文案</button><small class="scope-caption">${esc(currentName)}</small>${ui.draftText?.[draftKey] !== undefined ? button("discard-text", "放弃未保存修改") : ""}<p class="form-error" role="alert"></p></form><details><summary>其他语言</summary>${c.locales

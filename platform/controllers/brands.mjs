@@ -212,14 +212,13 @@ export function brandControllers(ctx) {
     "lexicon-edit": (b) => {
       const entry = db().globalLexicon.find((e) => e.id === b.dataset.id);
       if (!entry) return;
-      open(
-        modal(
-          "编辑词条 · " + entry.label,
-          lexiconEditModal(db(), entry),
-          "global-lexicon",
-          "保存译文",
-        ),
-      );
+      const editable = M.ROLES[M.actor(db()).role].edit;
+      open(modal(
+        (editable ? "编辑词条 · " : "查看词条 · ") + entry.label,
+        lexiconEditModal(db(), entry, editable),
+        editable ? "global-lexicon" : "",
+        editable ? "保存译文" : "关闭",
+      ));
     },
     "audio-edit": async (b) => {
       const entry = db().audioCatalog.find((e) => e.id === b.dataset.id);
@@ -234,7 +233,7 @@ export function brandControllers(ctx) {
       open(
         modal(
           "编辑音频 · " + entry.name,
-          audioEditModal(db(), entry, b.dataset.model, speech.voices || [], translation.connected),
+          audioEditModal(db(), entry, b.dataset.model, speech.voices || [], translation.connected, b.dataset.language),
           "global-audio",
           "保存音频",
         ),
@@ -634,12 +633,32 @@ export function brandControllers(ctx) {
         ),
       );
     },
+    "apply-custom-voice": b => {
+      const form = b.closest("form");
+      const fields = form.elements;
+      const lang = fields.locale.value;
+      const model = M.targetForConfiguration(db(), fields.namedItem("id").value).model;
+      const item = db().audioCatalog.find(x => x.custom && x.id === fields.customVoice.value);
+      const asset = item?.audioFiles?.[model]?.[lang];
+      if (!asset || !item.confirmationsByModel?.[model]?.[lang]) throw Error("请选择已确认的自定义语音");
+      if (!Array.from(fields.file.options).some(o => o.value === asset)) throw Error("音频文件不存在");
+      fields.namedItem("text::"+lang).value = item.textByModel?.[model]?.[lang] ?? item.text[lang];
+      fields.namedItem("generated::"+lang)?.remove();
+      fields.namedItem("confirmed::"+lang).checked = false;
+      fields.file.value = asset;
+      fields.file.dispatchEvent(new Event("change",{bubbles:true}));
+      form.querySelector("[data-language-preview="+lang+"]").innerHTML = audioFileControls(db().assets.find(x=>x.id===asset));
+    },
     "brand-audio": async (b) => {
       const c = M.configuration(db(), b.dataset.id),
         a = M.audioSnapshotFor(db(), c.id).find(
           (a) => a.id === b.dataset.audio,
         ),
         l = b.dataset.locale;
+      const model = a.models[0];
+      const customOptions = db().audioCatalog.filter(x => x.custom && x.models.includes(model) && x.confirmationsByModel?.[model]?.[l] && x.audioFiles?.[model]?.[l])
+        .map(x => [x.id, x.batch+" · "+x.name]);
+      const customPicker = customOptions.length ? select("customVoice", "自定义语音 · "+esc(model), customOptions, "") + button("apply-custom-voice","带入当前语种文案和音频") : "";
       let allVoices = [];
       let translateReady = false;
       try {
@@ -689,7 +708,7 @@ export function brandControllers(ctx) {
       open(
         modal(
           "音频与播报文案",
-      `<div class="audio-editor-modal"><input type="hidden" name="id" value="${c.id}"><input type="hidden" name="audio" value="${a.id}"><input type="hidden" name="locale" value="${l}"><p class="audio-modal-meta">${esc(a.id)} · 当前音频：${esc(l)} <span>输出格式：OGG Opus</span></p><div class="audio-global-actions">${button("audio-translate", "一键翻译全部语种", translateReady ? "" : "disabled")}${button("azure-batch", "一键生成已填写语种", allVoices.length ? "" : "disabled")}</div><div class="form-grid audio-global-settings">${field("rate", "语速", 1, "number", 'min="0.5" max="2" step="0.1"')}${field("volume", "生成音量 %", 100, "number", 'min="0" max="100" step="1"')}${select(
+      `<div class="audio-editor-modal"><input type="hidden" name="id" value="${c.id}"><input type="hidden" name="audio" value="${a.id}"><input type="hidden" name="locale" value="${l}"><p class="audio-modal-meta">${esc(a.id)} · 当前音频：${esc(l)} <span>输出格式：OGG Opus</span></p>${customPicker}<div class="audio-global-actions">${button("audio-translate", "一键翻译全部语种", translateReady ? "" : "disabled")}${button("azure-batch", "一键生成已填写语种", allVoices.length ? "" : "disabled")}</div><div class="form-grid audio-global-settings">${field("rate", "语速", 1, "number", 'min="0.5" max="2" step="0.1"')}${field("volume", "生成音量 %", 100, "number", 'min="0" max="100" step="1"')}${select(
             "bitrate",
             "OGG Opus 码率",
             [
@@ -711,7 +730,7 @@ export function brandControllers(ctx) {
           ]
             .map(
               ([lang, name]) =>
-                `<section class="audio-language-card"><header><b>${name}${lang === l ? " · 当前语种" : ""}</b><div class="language-actions">${button("audio-translate", "翻译此语种", `data-locale="${lang}" ${lang === "zh-Hans" || !translateReady ? "disabled" : ""}`)}${button("azure-generate-language", "单独生成", `data-locale="${lang}" ${!allVoices.some((v) => v.locale === localeCodes[lang]) ? "disabled" : ""}`)}</div></header><textarea aria-label="${name}文案" name="text::${lang}" rows="2">${esc(a.text?.[lang] || "")}</textarea>${select(`voice::${lang}`, "音色", allVoices.filter((v) => v.locale === localeCodes[lang]).map((v) => [v.id, v.name]).length ? allVoices.filter((v) => v.locale === localeCodes[lang]).map((v) => [v.id, v.name]) : [["", "无可用音色"]], allVoices.find((v) => v.locale === localeCodes[lang])?.id || "")}<div class="language-preview" data-language-preview="${lang}">${a.audioFiles?.[lang] ? assetVisual(db().assets.find((x) => x.id === a.audioFiles[lang])) : "尚未生成音频"}</div><label class="check"><input name="confirmed::${lang}" type="checkbox" ${a.confirmations?.[lang] ? "checked" : ""}>已试听并确认</label></section>`,
+                `<section class="audio-language-card"><header><b>${name}${lang === l ? " · 当前语种" : ""}</b><div class="language-actions">${button("audio-translate", "翻译此语种", `data-locale="${lang}" ${lang === "zh-Hans" || !translateReady ? "disabled" : ""}`)}${button("azure-generate-language", "单独生成", `data-locale="${lang}" ${!allVoices.some((v) => v.locale === localeCodes[lang]) ? "disabled" : ""}`)}</div></header><textarea aria-label="${name}文案" name="text::${lang}" rows="2">${esc(a.text?.[lang] || "")}</textarea>${select(`voice::${lang}`, "音色", allVoices.filter((v) => v.locale === localeCodes[lang]).map((v) => [v.id, v.name]).length ? allVoices.filter((v) => v.locale === localeCodes[lang]).map((v) => [v.id, v.name]) : [["", "无可用音色"]], db().voiceDefaults?.[model]?.[lang] || allVoices.find((v) => v.locale === localeCodes[lang])?.id || "")}<div class="language-preview" data-language-preview="${lang}">${a.audioFiles?.[lang] ? assetVisual(db().assets.find((x) => x.id === a.audioFiles[lang])) : "尚未生成音频"}</div><label class="check"><input name="confirmed::${lang}" type="checkbox" ${a.confirmations?.[lang] ? "checked" : ""}>已试听并确认</label></section>`,
             )
             .join(
               "",

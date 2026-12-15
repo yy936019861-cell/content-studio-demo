@@ -1,4 +1,6 @@
-import { assetMetadataDialog, glossaryTermDialog, lexiconCreateDialog, lexiconReviewDialog } from "../views/assets.mjs";
+import { downloadLexiconWorkbook } from "../services/lexicon-workbook.mjs";
+import { lexiconHistory, lexiconImportDialog } from "../views/lexicon-batch.mjs";
+import { assetMetadataDialog, glossaryTermDialog, lexiconReviewDialog } from "../views/assets.mjs";
 import { packageManifest, releaseManifest } from "../domain/package-manifest.mjs";
 import * as media from "../services/media.mjs";
 import * as M from "../domain/model.mjs";
@@ -135,7 +137,6 @@ export function createActions({
     "create-profile": () => open(F.profileForm()),
     "create-scheme": () => open(F.schemeForm(db(), D)),
     upload: b => open(F.uploadForm(b.dataset.end || new URLSearchParams(location.hash.split('?')[1]).get('end') || '')),
-    "asset-detail": (b) => go("assets/" + b.dataset.id),
     page: (b) => {
       ui.page = b.dataset.page;
       ui.slot = null;
@@ -322,9 +323,23 @@ export function createActions({
       (asset.reviewHistory ||= []).unshift({ status: next, actor: M.actor(d).name, at: M.now(), revision: asset.revision });
       M.audit(d, "素材审核", asset.id, next);
     }),
-    "create-lexicon-open": (b) => {
+    "lexicon-import-open": (b) => {
       M.allow(db(), "edit");
-      open(lexiconCreateDialog(b.dataset.catalog));
+      ui.lexiconImport = null;
+      open(lexiconImportDialog(b.dataset.catalog, b.dataset.note));
+    },
+    "lexicon-template": (b) => downloadLexiconWorkbook(db(), b.dataset.catalog, true),
+    "lexicon-export": (b) => downloadLexiconWorkbook(db(), b.dataset.catalog, false),
+    "lexicon-history": (b) => open(lexiconHistory(db(), b.dataset.catalog)),
+    "lexicon-undo-open": (b) => {
+      M.allow(db(), "edit");
+      const batch = db().lexiconImports?.find(item => item.id === b.dataset.id);
+      if (!batch) return;
+      open(modal("撤销词库导入",
+        `<input type="hidden" name="id" value="${esc(batch.id)}">
+        <p>${esc(batch.note)} · ${batch.records.length} 条词条</p>
+        <p>恢复导入前的词库内容。若有词条已被编辑或审核，本次撤销会被阻止。</p>
+        <p>已发布版本继续使用发布时的内容。</p>`, "lexicon-undo-import", "确认撤销"));
     },
     "glossary-term-open": () => {
       M.allow(db(), "edit");

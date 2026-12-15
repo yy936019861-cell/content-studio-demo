@@ -1,3 +1,4 @@
+import {voiceController} from "./controllers/voice.mjs";
 import { resolved } from "./domain/model.mjs";
 import { releaseCenter } from "./views/config-releases.mjs";
 import { brandControllers } from "./controllers/brands.mjs";
@@ -138,8 +139,8 @@ function render() {
   const r = route();
   const context = configContext(r);
   ui.contextId = context;
+  ui.q = r.params.get("q") || "";
   if (lastRoute !== r.view + "/" + r.id + "/" + context) {
-    ui.q = r.view === "internationalization" ? (r.params.get("q") || "") : "";
     ui.slot = r.params.get("slot");
     ui.slotKind = "";
     ui.assetQuery = "";
@@ -180,16 +181,16 @@ function render() {
                 : ["text", "audio", "content"].includes(tab)
                   ? contentView(db(), c, ui, tab === "content" ? "text" : tab)
                   : tab === "history"
-                    ? plans(db(), null, c.id)
+                    ? plans(db(), null, c.id, true)
                     : editor(db(), c.id, ui, window.NATIVE_PREVIEW));
       } else body = brandList(db(), filters);
-    } else if (r.view === "baselines") body = baselines(db());
+    } else if (r.view === "baselines") body = baselines(db(),ui.q);
     else if (r.view === "home" || r.view === "workbench") body = homeView(db());
     else if (r.view === "internationalization") {
       const pageNumber = Number(r.params.get("page") || 1);
       const coverage = r.params.get("coverage") || "all";
-      body = r.id === "audio" ? globalAudioView(db(), ui.q, ui.assetLocale, ui.assetModel, pageNumber, coverage)
-        : ["glossary", "languages"].includes(r.id) ? glossaryWorkspace(db())
+      body = ["audio","custom","effects","tasks","voice-settings"].includes(r.id) ? globalAudioView(db(), ui.q, ui.voiceLocale || "zh-Hans", ui.assetModel, pageNumber, coverage, r.id)
+        : ["glossary", "languages"].includes(r.id) ? glossaryWorkspace(db(),ui.q)
         : globalLexiconView(db(), ui.q, ui.assetLocale, pageNumber, coverage, r.id === "mobile" ? "mobile" : "terminal");
     }
     else if (r.view === "snapshot")
@@ -201,12 +202,12 @@ function render() {
           : r.id === "audio"
             ? globalAudioView(db(), ui.q, ui.assetLocale, ui.assetModel, Number(r.params.get("page") || 1), r.params.get("coverage") || "all")
             : r.id && !["files", "docs"].includes(r.id)
-              ? assetDetail(db(), r.id)
+              ? assetDetail(db(), r.id, r.params)
               : assetList(db(), ui.q, r.params.get("type") || ui.type, r.params.get("end") || "");
     else if (r.view === "releases") body = releaseCenter(db(), r.id, r.params.get("configuration") || "");
     else if (r.view === "tests") body = tasks(db(), context);
     else if (r.view === "plans") body = plans(db(), r.id, context);
-    else if (r.view === "specs") body = systemWorkspace(db());
+    else if (r.view === "specs") body = systemWorkspace(db(), ui.q);
     else if (r.view === "demo-data") {
       location.replace("#brands");
       return;
@@ -237,6 +238,10 @@ function render() {
         retry: '[data-action="retry-device"]',
       }[r.params.get("focus")];
       if (focus) app.querySelector(focus)?.focus();
+      if (r.view==="tests" && r.params.has("task")) {
+        const row=app.querySelector(`[data-task-id="${CSS.escape(r.params.get("task"))}"]`);
+        row?.querySelector("button")?.focus();
+      }
     }
     requestAnimationFrame(fit);
   } catch (e) {
@@ -272,7 +277,9 @@ const brandController = brandControllers({
   render,
   go,
 });
+const voice = voiceController({db,tx,open,ui,toast});
 const actions = Object.assign(
+  voice.actions,
   createActions({
     db,
     tx,
@@ -424,10 +431,17 @@ document.addEventListener("input", (e) => {
     if (meta)
       meta.textContent = `已识别 ${uniq.size} 台${raw.length !== uniq.size ? ` · 已去重 ${raw.length - uniq.size}` : ""}`;
   }
+
   if (e.target.matches("[data-search]")) {
     const pos = e.target.selectionStart;
     ui.q = e.target.value;
     const r = route();
+    if (["assets","internationalization","baselines","specs"].includes(r.view)) {
+      r.params.delete("page");
+      if (ui.q) r.params.set("q", ui.q);
+      else r.params.delete("q");
+      history.replaceState(history.state, "", `${location.hash.split("?")[0]}${r.params.size?"?"+r.params:""}`);
+    }
     if (r.view === "brands" && !r.id) {
       const product = r.params.get("product") || "robot";
       const baseline = r.params.get("baseline") || "";
@@ -435,8 +449,8 @@ document.addEventListener("input", (e) => {
     }
     render();
     const t = document.querySelector("[data-search]");
-    t.focus();
-    t.setSelectionRange(pos, pos);
+    t?.focus();
+    t?.setSelectionRange(pos, pos);
   }
 });
 document.addEventListener("change", (e) => {
@@ -490,7 +504,13 @@ document.addEventListener("change", (e) => {
       render();
     }
     if (e.target.matches("[data-asset-locale]")) {
-      ui.assetLocale = e.target.value;
+      const r=route();
+      if(r.params.has("page")){
+        r.params.delete("page");
+        history.replaceState(history.state,"",location.hash.split("?")[0]+(r.params.size?"?"+r.params:""));
+      }
+      if (e.target.closest(".voice-library")) ui.voiceLocale = e.target.value;
+      else ui.assetLocale = e.target.value;
       render();
     }
     if (e.target.matches("[data-audio-model]")) {
@@ -585,7 +605,7 @@ document.addEventListener("change", (e) => {
     toast(err.message);
   }
 });
-const forms = Object.assign(
+const forms = Object.assign(voice.forms,
   createForms({
     db,
     tx,
@@ -626,7 +646,7 @@ document.addEventListener("submit", async (e) => {
       render();
     }
     close();
-    toast("已保存到本机");
+    if (!["lexicon-preview-import","voice-preview"].includes(f.dataset.form)) toast("已保存到本机");
     if (ui.openAfterSubmit) {
       const fn = ui.openAfterSubmit;
       ui.openAfterSubmit = null;

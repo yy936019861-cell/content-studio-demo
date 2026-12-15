@@ -1,3 +1,6 @@
+import { readLexiconWorkbook } from "../services/lexicon-workbook.mjs";
+import { applyLexiconImport, previewLexiconImport, undoLexiconImport } from "../domain/lexicon-batch.mjs";
+import { lexiconHistory, lexiconImportPreview } from "../views/lexicon-batch.mjs";
 import * as media from "../services/media.mjs";
 import * as M from "../domain/model.mjs";
 import * as A from "../domain/assets.mjs";
@@ -137,13 +140,29 @@ export function createForms({
       const { assetId, ...patch } = Object.fromEntries(fd);
       tx((d) => A.updateAsset(d, assetId, patch));
     },
+    "lexicon-preview-import": async (fd) => {
+      M.allow(db(), "edit");
+      const rows = await readLexiconWorkbook(fd.get("workbook"));
+      const preview = previewLexiconImport(db(), fd.get("catalog"), rows, fd.get("note"));
+      ui.lexiconImport = { rows, preview };
+      ui.openAfterSubmit = () => open(lexiconImportPreview(db(), preview));
+    },
+    "lexicon-commit-import": async () => {
+      if (!ui.lexiconImport) throw Error("请重新上传并预览文件");
+      const { rows, preview } = ui.lexiconImport;
+      tx(d => applyLexiconImport(d, rows, preview));
+      ui.lexiconImport = null;
+      ui.openAfterSubmit = () => open(lexiconHistory(db(), preview.catalog));
+    },
+    "lexicon-undo-import": async (fd) => {
+      const id = fd.get("id");
+      const catalog = db().lexiconImports?.find(item => item.id === id)?.catalog;
+      tx(d => undoLexiconImport(d, id));
+      ui.openAfterSubmit = () => open(lexiconHistory(db(), catalog));
+    },
     "save-glossary-term": async fd => tx(d => L.saveGlossaryTerm(d, Object.fromEntries(fd))),
     "review-lexicon": async fd => tx(d => L.reviewLexiconTranslation(d, fd.get("id"),
       fd.get("locale"), Number(fd.get("revision")), fd.get("decision"), fd.get("opinion") || "")),
-    "create-lexicon-entry": async fd => tx(d => L.createLexiconEntry(d, {
-      source: fd.get("source"), catalog: fd.get("catalog"), end: fd.get("end"),
-      context: fd.get("context"), required: fd.has("required"),
-    })),
     "global-lexicon": async (fd, f) => {
       const entryId = f.dataset.id || fd.get("id");
       const translations = Object.fromEntries(

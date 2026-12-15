@@ -79,3 +79,12 @@ export const status = (s) =>
 export function modal(title, body, form, footer = "保存") {
   return `<form data-form="${form}"><div class="dialog-head"><h2>${esc(title)}</h2>${button("close", "×", 'aria-label="关闭"', "quiet")}</div>${body}<p class="form-error" role="alert"></p><div class="dialog-foot">${button("close", "取消")}${form ? `<button type="submit" class="primary">${footer}</button>` : button("close", footer, "", "primary")}</div></form>`;
 }
+
+export function deliveryNav(db,active,scope="") {
+  const config=db.configurations.find(c=>c.id===scope);
+  const links=[["tests","验证任务"],["releases","版本审核"],["plans","部署计划"]];
+  return `<nav class="workspace-tabs" aria-label="发布交付">${links.map(([id,label])=>{
+    const query=scope?"?"+new URLSearchParams({[id==="releases"?"configuration":"scheme"]:scope}):"";
+    return `<a href="#${id}${esc(query)}" ${active===id?'class="active" aria-current="page"':""}>${label}</a>`;
+  }).join("")}</nav>${config?`<div class="scope-strip"><span>当前配置 · ${esc(config.name)}</span><a href="#brands/${encodeURIComponent(config.brandId)}?config=${encodeURIComponent(config.id)}&tab=editor">返回配置</a><a href="#${active}">全部配置</a></div>`:""}`;
+}

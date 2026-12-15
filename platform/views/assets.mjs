@@ -47,7 +47,7 @@ export function assetList(db, q = "", type = "all", end = "") {
       "",
       ROLES[actor(db).role].edit ? button("upload", "上传素材", "", "primary") : "",
     ) +
-    `<div class="asset-library-toolbar">${assetSectionNav(type, end)}
+    `<div class="asset-library-toolbar">${assetSectionNav(type, end, q)}
       <div class="asset-library-filters">
         <select data-asset-end aria-label="产品端">${libraryScopes.map(([id, label]) =>
           `<option value="${id}" ${end === id ? "selected" : ""}>${label}</option>`).join("")}</select>
@@ -58,23 +58,23 @@ export function assetList(db, q = "", type = "all", end = "") {
       const refs = references(db, a.id).length;
       const [statusLabel, tone] = statusOf(a, refs);
       const incomplete = !(a.rights && a.owner && a.expiry);
-      return `<article class="asset-card"><div class="asset-preview">${assetVisual(a)}</div><div class="asset-caption"><h3>${esc(a.name)}</h3><p>${kindName(a.kind)} · R${a.revision} · ${esc(libraryScopes.find(([id]) => id && id === a.endScope)?.[1] || "公共")}</p><div class="asset-meta">${badge(statusLabel, tone)}${incomplete ? badge("资料待补", "amber") : ""}</div><div class="asset-foot"><span>${refs} 处引用</span>${button("asset-detail", "查看详情", `data-id="${esc(a.id)}"`)}</div></div></article>`;
+      return `<article class="asset-card"><div class="asset-preview">${assetVisual(a)}</div><div class="asset-caption"><h3>${esc(a.name)}</h3><p>${kindName(a.kind)} · R${a.revision} · ${esc(libraryScopes.find(([id]) => id && id === a.endScope)?.[1] || "公共")}</p><div class="asset-meta">${badge(statusLabel, tone)}${incomplete ? badge("资料待补", "amber") : ""}</div><div class="asset-foot"><span>${refs} 处引用</span><a class="button" href="#assets/${encodeURIComponent(a.id)}?${esc(new URLSearchParams({type,...(end?{end}:{}),...(q?{q}:{})}))}">查看详情</a></div></div></article>`;
     }).join("") || empty("没有匹配素材", "可调整产品端、素材类型或搜索关键词。")}</div></div>`
   );
 }
 const assetSections = [
   ["all", "全部", "files?type=all"],
   ["image", "图片", "files?type=image"],
-  ["icon", "Icon", "files?type=icon"],
+  ["icon", "图标", "files?type=icon"],
   ["audio", "音频文件", "files?type=audio"],
   ["video", "视频", "files?type=video"],
 ];
 
-function assetSectionNav(section, end = "") {
+function assetSectionNav(section, end = "", q = "") {
   return `<nav class="asset-tabs" aria-label="内容资产类型">${assetSections
     .map(
       ([id, label, route]) =>
-        `<a ${section === id ? 'class="active" aria-current="page"' : ""} href="#assets/${route}${end ? "&end=" + encodeURIComponent(end) : ""}">${label}</a>`,
+        `<a ${section === id ? 'class="active" aria-current="page"' : ""} href="#assets/${route}${end ? "&end=" + encodeURIComponent(end) : ""}${q?"&q="+encodeURIComponent(q):""}">${label}</a>`,
     )
     .join("")}</nav>`;
 }
@@ -90,10 +90,6 @@ function localeOptions(db, selected) {
     .join("")}`;
 }
 
-function assetWorkspaceHeader(section, title, description, db) {
-  return heading("", title, "") + assetSectionNav(section);
-}
-
 function scaleBar(filled, total) {
   const pct = total ? Math.round((filled / total) * 100) : 0;
   return `<div class="scale-coverage"><div class="scale-bar"><i style="width:${pct}%"></i></div><span>${filled}/${total}</span></div>`;
@@ -102,45 +98,61 @@ function missingChips(missing, limit = 4) {
   if (!missing.length) return '<span class="scale-ok">已完整</span>';
   return `<span class="lang-chips">${missing.slice(0, limit).map((l) => `<i title="${esc(l.name)}">${esc(l.short || l.id)}</i>`).join("")}${missing.length > limit ? `<i class="more">+${missing.length - limit}</i>` : ""}</span>`;
 }
-function pager(total, page, size, base, coverage = "all") {
+function pager(total, page, size, base, coverage = "all", q = "") {
   const pages = Math.max(1, Math.ceil(total / size));
   const from = total ? (page - 1) * size + 1 : 0;
   const to = Math.min(page * size, total);
   const href = (n) =>
-    `${base}?page=${n}${coverage !== "all" ? `&coverage=${coverage}` : ""}`;
+    `${base}?page=${n}${coverage !== "all" ? `&coverage=${encodeURIComponent(coverage)}` : ""}${q ? "&q=" + encodeURIComponent(q) : ""}`;
   return `<footer class="scale-pager"><span>显示 ${from}–${to} / 共 ${total.toLocaleString()} 条</span><div class="pager-actions">${page > 1 ? `<a class="button" href="${href(page - 1)}">上一页</a>` : '<span class="button disabled">上一页</span>'}<span>第 ${page} / ${pages} 页</span>${page < pages ? `<a class="button" href="${href(page + 1)}">下一页</a>` : '<span class="button disabled">下一页</span>'}</div></footer>`;
 }
 export function internationalHeader(active, actions = "") {
-  const tabs = [["terminal", "部署工具 / GMIND 共享词库"], ["mobile", "移动端独立词库"], ["audio", "共享音频"], ["glossary", "术语表"]];
-  return heading("", "国际化中心",
-    "词库按中文原文识别。部署工具与 GMIND 共用词库，移动端使用独立词库。", actions) +
-    `<nav class="workspace-tabs" aria-label="国际化目录">${tabs.map(([id, name]) =>
-      `<a href="#internationalization/${id}" class="${id === active ? "active" : ""}" ${id === active ? 'aria-current="page"' : ""}>${name}</a>`).join("")}</nav>`;
+  const voice = ["audio","effects","custom","tasks"].includes(active);
+  const words = ["terminal","mobile"].includes(active);
+  const nav = (tabs, current, cls) => `<nav class="${cls}" aria-label="${cls==="workspace-tabs"?"国际化目录":"内容分类"}">${tabs.map(([id,name]) =>
+    `<a href="#internationalization/${id}" class="${id===current?"active":""}" ${id===current?'aria-current="page"':""}>${name}</a>`).join("")}</nav>`;
+  return heading("", "国际化中心", "", actions)
+    + nav([["terminal","词库管理"],["audio","语音管理"],["glossary","术语管理"],["voice-settings","国际化设置"]],voice?"audio":words?"terminal":active,"workspace-tabs")
+    + (voice ? nav([["audio","语音库"],["effects","音效库"],["custom","自定义语音"],["tasks","生成任务"]],active,"voice-nav")
+      : words ? nav([["terminal","部署工具 / GMIND 共享词库"],["mobile","掌上高仙独立词库"]],active,"voice-nav") : "");
 }
-export function glossaryWorkspace(db) {
+export function glossaryWorkspace(db,q="") {
   const localeNames = new Map(db.locales.map(locale => [locale.id, locale.name]));
   return internationalHeader("glossary", ROLES[actor(db).role].edit
-    ? button("glossary-term-open", "新增或更新术语", 'aria-haspopup="dialog"', "primary") : "") + `<section class="panel padded"><h2>术语表</h2>
+    ? button("glossary-term-open", "新增或更新术语", 'aria-haspopup="dialog"', "primary") : "") + `<section class="panel padded"><input type="search" data-search aria-label="搜索术语" placeholder="搜索中文、推荐或禁用译法" value="${esc(q)}">
       <div class="table-wrap"><table><thead><tr><th>中文</th><th>语种</th><th>推荐译法</th><th>禁用译法</th><th>范围</th></tr></thead>
-      <tbody>${(db.glossary || []).map(term => `<tr><td>${esc(term.source)}</td><td>${esc(localeNames.get(term.locale) || term.locale)}</td>
+      <tbody>${(db.glossary || []).filter(term=>[term.source,term.preferred,term.forbidden].join(" ").toLowerCase().includes(q.trim().toLowerCase())).map(term => `<tr><td>${esc(term.source)}</td><td>${esc(localeNames.get(term.locale) || term.locale)}</td>
       <td>${esc(term.preferred)}</td><td>${esc(term.forbidden || "—")}</td>
-      <td>${esc(term.brandId ? db.brands.find(brand => brand.id === term.brandId)?.name || "历史品牌" : "公共")}</td></tr>`).join("") || '<tr><td colspan="5">暂无术语。</td></tr>'}</tbody></table></div>
+      <td>${esc(term.brandId ? db.brands.find(brand => brand.id === term.brandId)?.name || "历史品牌" : "公共")}</td></tr>`).join("") || '<tr><td colspan="5">暂无匹配的术语。</td></tr>'}</tbody></table></div>
     </section>`;
 }
+function translationBadge(entry, locale) {
+  if (locale === "zh-Hans") return "";
+  if (!entry.text?.[locale]?.trim()) return badge("缺译");
+  const state = entry.translationReview?.[locale];
+  if (state === "approved") return badge("已验证", "good");
+  if (state === "pending") return badge("待验证", "amber");
+  if (state === "rejected") return badge("已退回", "red");
+  return badge("历史译文");
+}
+
 export function globalLexiconView(db, q = "", locale = "all", page = 1, coverage = "all", catalog = "terminal") {
   const base = "#internationalization/" + catalog;
-  const canReview = ROLES[actor(db).role].approve;
+  const permission = ROLES[actor(db).role];
+  const attrs = `data-catalog="${esc(catalog)}"`;
+  const canReview = permission.approve;
+  const search = q.trim();
+  const url = filter => `${base}?${new URLSearchParams({ coverage: filter, ...(search ? { q: search } : {}) })}`;
   const reviewTranslations = (entry) => {
     if (!canReview) return "";
     const count = pendingTranslations(entry).length;
     return count ? button("review-lexicon-open", `审核译文（${count}）`,
       `data-id="${esc(entry.id)}" aria-haspopup="dialog"`, "small") : "";
   };
-  const locales = db.locales || [];
-  const all = (db.globalLexicon || []).filter(entry => entry.catalog === catalog).filter((entry) =>
-    [entry.label, ...Object.values(entry.text || {})]
-      .join(" ").toLowerCase().includes(q.toLowerCase()),
-  );
+  const single = db.locales.find(l=>l.id===locale && l.id!=="zh-Hans");
+  const locales = single ? [single] : db.locales;
+  const all = (db.globalLexicon || []).filter(entry => entry.catalog === catalog &&
+    (entry.text?.["zh-Hans"] || "").includes(search));
   const stats = all.map((entry) => {
     const missing = locales.filter((l) => !String(entry.text?.[l.id] || "").trim());
     return { entry, missing, filled: locales.length - missing.length };
@@ -154,30 +166,23 @@ export function globalLexiconView(db, q = "", locale = "all", page = 1, coverage
   const rows = filtered.slice((current - 1) * size, current * size);
   const avg = stats.length ? Math.round(stats.reduce((n, s) => n + s.filled, 0) / (stats.length * Math.max(1, locales.length)) * 100) : 0;
   const missingTotal = stats.reduce((n, s) => n + s.missing.length, 0);
-  const single = locale !== "all" ? locales.find((l) => l.id === locale) : null;
   return (
-    internationalHeader(catalog, ROLES[actor(db).role].edit
-      ? button("create-lexicon-open", "新增中文词条",
-        `data-catalog="${esc(catalog)}" aria-haspopup="dialog"`, "primary") : "") +
-    `<div class="scale-summary"><a href="${base}"><b>${stats.length.toLocaleString()}</b><span>词条</span></a><span class="sep"></span><b>${locales.length}</b><span>语言</span><span class="sep"></span><b>${avg}%</b><span>平均覆盖</span><span class="sep"></span><a href="${base}?coverage=missing" class="${missingTotal ? "warn" : ""}"><b>${missingTotal.toLocaleString()}</b><span>缺译</span></a></div>` +
-    `<div class="filterbar scale-toolbar"><input data-search aria-label="搜索词条" value="${esc(q)}" placeholder="搜索中文原文或译文"><label>语言视图<select data-asset-locale>${localeOptions(db, locale)}</select></label><div class="scale-tabs"><a class="${coverage === "all" ? "active" : ""}" href="${base}">全部</a><a class="${coverage === "missing" ? "active" : ""}" href="${base}?coverage=missing">仅缺译</a><a class="${coverage === "complete" ? "active" : ""}" href="${base}?coverage=complete">已完整</a></div><span class="muted">${filtered.length.toLocaleString()} 条结果</span></div>` +
+    internationalHeader(catalog,
+      button("lexicon-history", "操作记录", attrs) +
+      button("lexicon-export", "导出词库", attrs) +
+      (permission.edit ? button("lexicon-import-open", "批量编辑", attrs + ' aria-haspopup="dialog"', "primary") : "")) +
+    `<div class="scale-summary"><a href="${esc(url("all"))}"><b>${stats.length.toLocaleString()}</b><span>词条</span></a><span class="sep"></span><b>${locales.length}</b><span>语言</span><span class="sep"></span><b>${avg}%</b><span>${single?esc(single.name)+"覆盖":"平均覆盖"}</span><span class="sep"></span><a href="${esc(url("missing"))}" class="${missingTotal ? "warn" : ""}"><b>${missingTotal.toLocaleString()}</b><span>缺译</span></a></div>` +
+    `<div class="filterbar scale-toolbar"><input data-search data-lexicon-search aria-label="搜索词条" value="${esc(q)}" placeholder="搜索简体中文原文">
+      ${q ? `<a class="button" href="${base}?coverage=${encodeURIComponent(coverage)}">重置搜索</a>` : ""}
+      <label>语言视图<select data-asset-locale>${localeOptions(db, locale).replace(/<option value="zh-Hans"[^>]*>.*?<\/option>/,"")}</select></label>
+      <div class="scale-tabs">${[["all", "全部"], ["missing", "仅缺译"], ["complete", "已完整"]].map(([id,label]) =>
+        `<a class="${coverage === id ? "active" : ""}" href="${esc(url(id))}">${label}</a>`).join("")}</div>
+      <span class="muted">${filtered.length.toLocaleString()} 条结果</span></div>` +
     `<section class="panel scale-table"><table><thead><tr><th>词条</th><th>简体中文</th>${single ? `<th>${esc(single.name)}</th>` : "<th>覆盖度</th><th>缺译语言</th>"}<th>来源端</th><th>状态</th><th></th></tr></thead><tbody>${
-      rows.map(({ entry, missing, filled }) => `<tr><td><b>${esc(entry.label)}</b><small>r${entry.revision || entry.version || 1}</small></td><td class="cell-text">${esc(entry.text?.["zh-Hans"] || "—")}</td>${single ? `<td class="cell-text">${esc(entry.text?.[single.id] || "缺译")}</td>` : `<td>${scaleBar(filled, locales.length)}</td><td>${missingChips(missing)}</td>`}<td class="cell-muted">${esc((entry.sourceEnds || []).join(" / ") || "跨端")}</td><td>${badge(entry.status === "deprecated" ? "已废弃" : "使用中", entry.status === "deprecated" ? "amber" : "good")}</td><td><button class="small" data-action="lexicon-edit" data-id="${esc(entry.id)}">编辑译文</button>${reviewTranslations(entry)}</td></tr>`).join("") ||
+      rows.map(({ entry, missing, filled }) => `<tr><td><b>${esc(entry.label)}</b><small>r${entry.revision || entry.version || 1}</small></td><td class="cell-text">${esc(entry.text?.["zh-Hans"] || "—")}</td>${single ? `<td class="cell-text">${esc(entry.text?.[single.id] || "—")} ${translationBadge(entry, single.id)}</td>` : `<td>${scaleBar(filled, locales.length)}</td><td>${missingChips(missing)}</td>`}<td class="cell-muted">${esc((entry.sourceEnds || []).join(" / ") || "跨端")}</td><td>${badge(entry.status === "deprecated" ? "已废弃" : "使用中", entry.status === "deprecated" ? "amber" : "good")}</td><td>${button("lexicon-edit", permission.edit ? "编辑译文" : "查看译文", `data-id="${esc(entry.id)}"`, "small")}${reviewTranslations(entry)}</td></tr>`).join("") ||
       `<tr><td colspan="7"><div class="empty">没有匹配词条。调整搜索或覆盖筛选。</div></td></tr>`
-    }</tbody></table>${pager(filtered.length, current, size, base, coverage)}</section>`
+    }</tbody></table>${pager(filtered.length, current, size, base, coverage, search)}</section>`
   );
-}
-export function lexiconCreateDialog(catalog) {
-  return modal("新增中文词条",
-    `<input type="hidden" name="catalog" value="${esc(catalog)}">
-    <p class="modal-hint">${catalog === "terminal" ? "部署工具 / GMIND 共享词库" : "移动端独立词库"}</p>
-    <div class="form-grid">${field("source", "中文原文", "", "text", "required")}
-    ${field("context", "使用场景", "")}
-    ${catalog === "terminal" ? select("end", "适用端", [
-      ["both", "高仙部署工具与 GMIND"], ["deploy", "高仙部署工具"], ["gmind", "GMIND"],
-    ], "both") : ""}
-    <label class="check"><input type="checkbox" name="required">启用语种必填</label></div>`,
-    "create-lexicon-entry", "新增词条");
 }
 export function glossaryTermDialog(db) {
   return modal("新增或更新术语", `<div class="form-grid">
@@ -207,63 +212,100 @@ export function lexiconReviewDialog(db, entry) {
     ${field("opinion", "审核意见", "", "text", "required")}`,
     "review-lexicon", "保存审核结果");
 }
-export function lexiconEditModal(db, entry) {
-  const locales = db.locales || [];
-  return `<input type="hidden" name="id" value="${esc(entry.id)}"><p class="modal-hint">${esc(entry.id)} · r${entry.revision || entry.version || 1} · 共 ${locales.length} 种语言。源文案为简体中文，修改后同步到引用它的方案需重新发布。</p><div class="lang-edit-list">${locales.map((l) => `<label class="lang-edit-row"><span><b>${esc(l.name)}</b><small>${esc(l.id)}</small></span><textarea name="text::${esc(l.id)}" rows="2" ${l.id === "zh-Hans" ? "readonly" : ""} placeholder="${l.id === "zh-Hans" ? "" : "缺译"}">${esc(entry.text?.[l.id] || "")}</textarea></label>`).join("")}</div>`;
+export function lexiconEditModal(db, entry, editable = true) {
+  const locales=db.locales;
+  return `<input type="hidden" name="id" value="${esc(entry.id)}"><p class="modal-hint">${esc(entry.id)} · r${entry.revision || entry.version || 1} · 共 ${locales.length} 种语言。源文案为简体中文，修改后同步到引用它的方案需重新发布。</p><div class="lang-edit-list">${locales.map((l) => `<label class="lang-edit-row"><span><b>${esc(l.name)}</b><small>${esc(l.id)}</small>${translationBadge(entry, l.id)}</span><textarea name="text::${esc(l.id)}" rows="2" ${!editable || l.id === "zh-Hans" ? "readonly" : ""} placeholder="${l.id === "zh-Hans" ? "" : "缺译"}">${esc(entry.text?.[l.id] || "")}</textarea></label>`).join("")}</div>`;
 }
-export function globalAudioView(db, q = "", locale = "all", model = "S", page = 1, coverage = "all") {
-  if (locale === "all") locale = "zh-Hans";
-  const locales = db.locales || [];
-  const models = [...new Set((db.audioCatalog || []).flatMap((e) => e.models || []))];
-  const selectedModel = (entry) => (model === "all" ? entry.models?.[0] : model);
-  const all = (db.audioCatalog || []).filter((entry) =>
-    (model === "all" || entry.models?.includes(model)) &&
-    [entry.id, entry.name, entry.scene, ...Object.values(entry.text || {})]
-      .join(" ").toLowerCase().includes(q.toLowerCase()),
-  );
-  const stats = all.map((entry) => {
-    const m = selectedModel(entry);
-    const text = { ...entry.text, ...(entry.textByModel?.[m] || {}) };
-    const files = entry.audioFiles?.[m] || {};
-    const missingText = locales.filter((l) => !String(text?.[l.id] || "").trim());
-    const missingAudio = locales.filter((l) => !files[l.id]);
-    return { entry, m, text, missingText, missingAudio, audioFilled: locales.length - missingAudio.length };
-  });
-  const filtered = stats.filter((s) =>
-    coverage === "missing" ? s.missingAudio.length > 0 : coverage === "complete" ? s.missingAudio.length === 0 : true,
-  );
+export function globalAudioView(db, q = "", locale = "all", model = "S", page = 1, coverage = "all", section = "audio") {
+  const edit = ROLES[actor(db).role].edit;
+  const custom = section === "custom";
+  const models = [...new Set(db.audioCatalog.flatMap(entry => entry.models || []))];
+  const table = (cols,rows,message) => `<section class="panel table-wrap"><table><thead><tr>${cols.map(c=>`<th>${c}</th>`).join("")}</tr></thead><tbody>${rows.join("")||`<tr><td class="empty" colspan="${cols.length}">${message}</td></tr>`}</tbody></table></section>`;
+  if(section==="effects") return internationalHeader(section,edit?button("effect-new","上传音效","","primary"):"")
+    + table(["音效文件","适用机型","试听与下载","操作"],db.assets.filter(a=>a.isEffect).map(a=>`<tr><td>${esc(a.name)}</td><td>${esc(a.models.join(" / "))}</td><td>${audioFileControls(a)}</td><td>${edit?button("effect-new","调整机型",`data-id="${esc(a.id)}"`):""}</td></tr>`),"暂无音效，可上传 WAV 或 OGG 文件");
+  if(section==="tasks") return internationalHeader(section)+table(["时间","任务","操作人","完成 / 总数","结果"],(db.voiceJobs||[]).map(j=>`<tr><td>${date(j.time)}</td><td>${esc(j.name)}<small>${esc(j.scope)}</small></td><td>${esc(j.owner)}</td><td>${j.done} / ${j.total}</td><td>${esc(j.errors.join("；") || (j.skipped ? "已跳过 "+j.skipped+" 条已有译文" : "已完成"))}</td></tr>`),"暂无任务，批量翻译与生成结果将显示在这里");
+  if(section==="voice-settings") return internationalHeader(section)+table(["机型","默认音色（按语种）","操作"],models.map(m=>`<tr><td>${esc(m)}</td><td>${esc(Object.entries(db.voiceDefaults?.[m]||{}).map(([l,v])=>l+" · "+v).join(" / ")||"跟随语音服务默认音色")}</td><td>${edit?button("voice-map","配置音色",`data-model="${esc(m)}"`):""}</td></tr>`),"暂无机型");
+  const header = internationalHeader(section,button("voice-export","导出文案")+(edit?button("voice-import","导入文案")+button("voice-new",custom?"新建自定义语音":"新建语音","","primary"):""));
+  const language = db.locales.find(item => item.id === locale) || db.locales.find(item => item.id === "zh-Hans");
+  const assets = new Map(db.assets.map(asset => [asset.id, asset]));
+  const query = q.trim().toLowerCase();
+  const items = [];
+  for (const entry of db.audioCatalog) {
+    if(Boolean(entry.custom)!==custom) continue;
+    for (const machine of entry.models || []) {
+      if (model !== "all" && machine !== model) continue;
+      const text = { ...entry.text, ...entry.textByModel?.[machine] };
+      if (![entry.id, entry.name, entry.scene, entry.batch, ...Object.values(text)].join(" ").toLowerCase().includes(query)) continue;
+      const files = entry.audioFiles?.[machine] || {};
+      const file = assets.get(files[language.id]);
+      const url = file && (cachedUrl(file.fileId) || file.src);
+      const sample = entry.src?.[language.id];
+      const confirmed = entry.confirmationsByModel?.[machine]?.[language.id] === true;
+      const copy = text[language.id]?.trim();
+      const state = !copy ? "untranslated" : !url ? "missing" : confirmed ? "complete" : "pending";
+      const filled = db.locales.filter(l => files[l.id] && assets.has(files[l.id])).length;
+      items.push({ entry, machine, copy, file, url, sample, state, filled });
+    }
+  }
+  const labels = { all: "全部", untranslated: "缺文案", missing: "待配音", pending: "待确认", complete: "已确认" };
+  const filtered = items.filter(row => coverage === "all" || row.state === coverage);
   const size = 20;
-  const pages = Math.max(1, Math.ceil(filtered.length / size));
-  const current = Math.min(Math.max(1, Number(page) || 1), pages);
-  const rows = filtered.slice((current - 1) * size, current * size);
-  return (
-    internationalHeader("audio") +
-    `<div class="filterbar scale-toolbar"><input data-search aria-label="搜索音频" value="${esc(q)}" placeholder="搜索音频 ID、名称或文案"><label>机型<select data-audio-model>${[["all", "全部机型"], ...models.map((m) => [m, m])].map(([id, label]) => `<option value="${esc(id)}" ${id === model ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></label><div class="scale-tabs"><a class="${coverage === "all" ? "active" : ""}" href="#internationalization/audio">全部</a><a class="${coverage === "missing" ? "active" : ""}" href="#internationalization/audio?coverage=missing">仅缺音频</a><a class="${coverage === "complete" ? "active" : ""}" href="#internationalization/audio?coverage=complete">已完整</a></div><span class="muted">${filtered.length.toLocaleString()} 条结果</span><label style="margin-inline-start:auto">语种<select data-asset-locale>${localeOptions(db, locale).replace(/<option value="all"[^>]*>.*?<\/option>/, "")}</select></label></div>` +
-    `<section class="panel scale-table"><table><thead><tr><th>音频条目</th><th>适用机型</th><th>${esc(locales.find(l => l.id === locale)?.name || locale)}文案</th><th>文案覆盖</th><th>音频覆盖</th><th></th></tr></thead><tbody>${
-      rows.map(({ entry, m, text, missingText, missingAudio, audioFilled }) => `<tr><td><b>${esc(entry.name)}</b><small>${esc(entry.id)} · ${esc(entry.scene)} · 优先级 ${entry.priority ?? "—"}</small></td><td class="cell-muted">${esc(m || "—")}</td><td class="cell-text">${esc(text[locale] || "—")}</td><td>${scaleBar(locales.length - missingText.length, locales.length)}</td><td>${scaleBar(audioFilled, locales.length)}${missingAudio.length ? `<div class="missing-line">${missingChips(missingAudio, 5)}</div>` : ""}</td><td><button class="small" data-action="audio-edit" data-id="${esc(entry.id)}" data-model="${esc(m || "")}">查看与编辑</button></td></tr>`).join("") ||
-      `<tr><td colspan="6"><div class="empty">没有匹配音频。调整机型、语言或覆盖筛选。</div></td></tr>`
-    }</tbody></table>${pager(filtered.length, current, size, "#internationalization/audio", coverage)}</section>`
-  );
+  const current = Math.max(1, Math.min(Number(page) || 1, Math.ceil(filtered.length / size)));
+  const base = "#internationalization/"+section;
+  const tabs = Object.entries(labels).map(([key, name]) => {
+    const count = key === "all" ? items.length : items.filter(row => row.state === key).length;
+    const params = new URLSearchParams({ coverage: key, q });
+    return `<a href="${base}?${esc(params)}" ${key === coverage ? 'aria-current="page"' : ""}>${name} <b>${count}</b></a>`;
+  }).join("");
+  const rows = filtered.slice((current - 1) * size, current * size).map(row => {
+    const { entry, machine, copy, file, url, sample, state, filled } = row;
+    const source = url || sample;
+    const title = url ? file.name : "示例试听 · 未绑定";
+    const action = { untranslated: "补文案", missing: "制作音频", pending: "试听确认", complete: "查看与编辑" }[state];
+    const attrs = `data-id="${esc(entry.id)}" data-model="${esc(machine)}" data-language="${esc(language.id)}"`;
+    return `<tr><td><input type="checkbox" aria-label="选择 ${esc(entry.name)} ${esc(machine)}" data-voice-row ${attrs}></td><td><strong>${esc(entry.name)}</strong><small>${esc(entry.id)} · ${esc(entry.batch || entry.scene)} · ${esc(machine)}</small></td>
+      <td>${language.id==="zh-Hans"?"":`<small>${esc(entry.textByModel?.[machine]?.["zh-Hans"] ?? entry.text["zh-Hans"])}</small>`}${esc(copy || "—")}</td>
+      <td>${badge(labels[state], state === "complete" ? "good" : "amber")}</td>
+      <td>${source ? `<audio preload="none" controls src="${esc(source)}" aria-label="${esc(entry.name)}试听"></audio>
+        <small>${esc(title)} ${url ? `<a href="${esc(url)}" download="${esc(file.name)}">下载</a>` : ""}</small>` : "—"}</td>
+      <td>${scaleBar(filled, db.locales.length)}</td>
+      <td>${edit?button("audio-edit", action, attrs, "small"):"只读"}</td></tr>`;
+  }).join("");
+  return header + `<section class="panel voice-library" data-section="${section}">
+    <div class="voice-filters">
+      <input data-search aria-label="搜索音频" value="${esc(q)}" placeholder="搜索 Sound ID、名称或文案">
+      <label>机型<select data-audio-model>${["all", ...models].map(id =>
+        `<option value="${esc(id)}" ${id === model ? "selected" : ""}>${id === "all" ? "全部机型" : esc(id)}</option>`).join("")}</select></label>
+      <label>语种<select data-asset-locale>${localeOptions(db, language.id).replace(/<option value="all"[^>]*>.*?<\/option>/, "")}</select></label>
+    </div>
+    <nav class="voice-states" aria-label="当前语种制作状态">${tabs}</nav>
+    <div class="table-wrap"><table><thead><tr><th><input aria-label="全选本页" type="checkbox" data-voice-all></th><th>音频条目</th><th>${esc(language.name)}文案</th><th>制作状态</th><th>试听与文件</th><th>已绑定语种</th><th>操作</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="7" class="empty">当前筛选下没有音频条目</td></tr>'}</tbody></table></div>
+    <div hidden class="voice-batch"><b></b>${edit?button("voice-translate","批量补译")+button("voice-generate","批量生成")+button("voice-models","关联机型"):""}${button("voice-download","打包下载")}</div>
+    ${pager(filtered.length, current, size, base, coverage, q)}</section>`;
 }
 export function audioFileControls(asset) {
   const url = asset && (cachedUrl(asset.fileId) || asset.src);
   return url ? `${assetVisual(asset)} <a class="button small" href="${esc(url)}" download="${esc(asset.name)}">下载</a>` : "暂无音频文件";
 }
-export function audioEditModal(db, entry, model, voices, canTranslate) {
+export function audioEditModal(db, entry, model, voices, canTranslate, language) {
   const m = model || entry.models?.[0];
   const text = { ...entry.text, ...(entry.textByModel?.[m] || {}) };
   const files = entry.audioFiles?.[m] || {};
+  const privateFiles = new Set(db.audioCatalog.filter(x=>x.custom).flatMap(x=>Object.values(x.audioFiles||{}).flatMap(group=>Object.values(group))));
   const codes = { "zh-Hans": "zh-CN", en: "en-US", ja: "ja-JP", de: "de-DE", fr: "fr-FR", es: "es-ES", ko: "ko-KR" };
   return `<div class="audio-editor-modal"><input type="hidden" name="id" value="${esc(entry.id)}"><input type="hidden" name="audio" value="${esc(entry.id)}"><input type="hidden" name="model" value="${esc(m)}">
     <p>${esc(entry.id)} · ${esc(entry.scene)} · ${esc(m)} · OGG Opus</p>
+    ${voices.length && canTranslate ? "" : `<p class="muted">${!voices.length?"语音服务未连接，可绑定已有音频。":""}${!canTranslate?"翻译服务未连接，可手动填写译文。":""}</p>`}
     ${button("audio-translate", "翻译其他语种", canTranslate ? "" : 'disabled title="翻译服务未连接"')}
     <div class="form-grid audio-global-settings">${field("rate", "语速", 1, "number", 'min="0.5" max="2" step="0.1"')}${field("volume", "生成音量 %", 100, "number", 'min="0" max="100"')}${select("bitrate", "码率", [24,32,48,64,96].map(n => [n, n + " kbps"]), 48)}</div>
-    <div class="audio-translations">${db.locales.map(l => {
+    <div class="audio-translations">${[...db.locales].sort((a, b) => Number(b.id === language) - Number(a.id === language)).map(l => {
       const choices = voices.filter(v => v.locale === codes[l.id]);
       return `<section class="audio-language-card"><header><b>${esc(l.name)}</b>${l.id !== "zh-Hans" ? button("audio-translate", "翻译", `data-locale="${esc(l.id)}" ${canTranslate && codes[l.id] ? "" : "disabled"}`) : ""}</header>
       <textarea aria-label="${esc(l.name)}文案" name="text::${esc(l.id)}" rows="2">${esc(text[l.id] || "")}</textarea>
-      ${select("voice::" + l.id, "音色", choices.length ? choices.map(v => [v.id, v.name]) : [["", "暂无可用音色"]], choices[0]?.id || "")}
-      ${button("azure-generate-language", "重新生成", `data-locale="${esc(l.id)}" ${choices.length ? "" : "disabled"}`)}
+      ${select("voice::" + l.id, "音色", choices.length ? choices.map(v => [v.id, v.name]) : [["", "暂无可用音色"]], db.voiceDefaults?.[m]?.[l.id] || choices[0]?.id || "")}
+      ${select("audio::"+l.id,"绑定素材",[["","保留当前文件"],...db.assets.filter(a=>a.kind==="audio" && a.fileId && !a.isEffect && (entry.custom || !privateFiles.has(a.id))).map(a=>[a.id,a.name])],"")}
+      ${button("azure-generate-language", files[l.id]?"重新生成":"生成音频", `data-locale="${esc(l.id)}" ${choices.length ? "" : "disabled"}`)}
       <div class="language-preview" data-language-preview="${esc(l.id)}">${audioFileControls(db.assets.find(a => a.id === files[l.id]))}</div>
       ${files[l.id] ? select("listen::" + l.id, "试听状态", [["no", "待试听确认"], ["yes", "已试听确认"]],
         entry.confirmationsByModel?.[m]?.[l.id] === true ? "yes" : "no") : ""}
@@ -281,7 +323,7 @@ export function assetMetadataDialog(asset) {
       field(key, label, asset[key] || "", key === "expiry" ? "date" : "text")).join("")}</div>`,
     "asset-meta", "保存资料");
 }
-export function assetDetail(db, id) {
+export function assetDetail(db, id, params=new URLSearchParams()) {
   const a = db.assets.find(item => item.id === id);
   if (!a) return empty("素材不存在", "请返回素材库查看可用素材。");
   const refs = references(db, id);
@@ -306,7 +348,7 @@ export function assetDetail(db, id) {
     [snapshot.id, snapshot.assets.find(asset => asset.id === id).revision]));
   const releases = (db.configReleases || []).filter(item => revisionsBySnapshot.has(item.snapshotId));
   return heading("", a.name, kindName(a.kind) + " · R" + (a.revision || 1),
-    `<a class="button" href="#assets/files?type=${type}">返回素材库</a>` +
+    `<a class="button" href="#assets/files?${params.size?esc(params):"type="+type}">返回素材库</a>` +
     (permission.edit ? button("asset-meta-open", "编辑资料", attrs + ' aria-haspopup="dialog"', "primary") : "")) +
     `<div class="asset-detail dam-detail">
      <section class="panel dam-preview"><div class="asset-hero">${assetVisual(a)}</div><div class="actions padded">${issue ? badge(issue, "red") : download}${button("asset-copy-link", "复制工作区链接", attrs)}</div></section>

@@ -1,3 +1,4 @@
+import { deliveryNav } from "./ui.mjs";
 import { deploymentHref, deploymentState } from "./plans.mjs";
 import { END_NAMES } from "../domain/brands.mjs";
 import { badge, button, esc, heading } from "./ui.mjs";
@@ -22,6 +23,7 @@ function releaseStatus(release, deployments) {
 }
 
 export function releaseCenter(db, id, configurationId = "") {
+  const scope = configurationId ? "?configuration="+encodeURIComponent(configurationId) : "";
   if (id) {
     const release = db.configReleases.find(item => item.id === id);
     if (!release) return heading("", "找不到版本", "", '<a href="#releases">返回版本中心</a>');
@@ -37,7 +39,7 @@ export function releaseCenter(db, id, configurationId = "") {
       <button class="primary">提交审核结果</button><p class="form-error" role="alert"></p></form>` : "";
     return heading("", `${END_NAMES[release.end]} · ${release.version ? "R" + release.version : "历史版本"}`,
       `${config?.name || ""} · ${state.label}`,
-      '<a class="button" href="#releases">返回版本中心</a>' +
+      `<a class="button" href="#releases${scope}">返回版本列表</a>` +
       (release.state === "approved" && permissions.publish ? button("create-plan", "选择站点与设备 SN", `data-release="${esc(id)}"`, "primary") : "")) +
       `<section class="panel padded"><h2>审核依据</h2><p><a href="#snapshot/${esc(release.snapshotId)}">查看冻结内容与验证记录</a></p>
       <p>${badge(reviewLabels[release.state])}</p>
@@ -58,14 +60,13 @@ export function releaseCenter(db, id, configurationId = "") {
         return `<a class="work-row" href="${deploymentHref(plan, state)}"><strong>${esc(plan.name)}</strong>${badge(state.label, state.tone)}<span>${state.action}</span></a>`;
       }).join("") || "<p>暂无关联部署。</p>"}</section>`;
   }
-  return heading("", "发布交付中心", "查看待审内容、已批准版本和历史部署。",
-    '<a class="button" href="#tests">查看验证任务</a> <a class="button" href="#plans">查看部署计划</a>') +
+  return heading("", "发布交付中心","") + deliveryNav(db,"releases",configurationId) +
     `<section class="panel padded">${[...db.configReleases].reverse().filter(item => !configurationId || item.configurationId === configurationId).map(item => {
       const config = db.configurations.find(c => c.id === item.configurationId);
       const state = releaseStatus(item, releaseDeployments(db, item.id));
-      return `<a class="work-row" href="#releases/${esc(item.id)}">
+      return `<a class="work-row" href="#releases/${esc(item.id)}${scope}">
         <span>${esc(config?.name || item.configurationId)} · ${esc(END_NAMES[item.end])} · ${item.version ? "R" + item.version : "历史版本"}</span>
         ${state.label !== reviewLabels[item.state] && state.label !== "审核通过 · 待部署" ? badge(reviewLabels[item.state], "good") : ""}
-        ${badge(state.label, state.tone)}</a>`;
+        ${badge(state.label, state.tone)}<span>${item.state==="review"?"查看审核":item.state==="rejected"?"查看退回意见":"查看版本"}</span></a>`;
     }).join("") || '<p>暂无版本。请先在品牌配置中完成验证并提交审核。</p><a href="#brands">打开品牌与配置</a>'}</section>`;
 }

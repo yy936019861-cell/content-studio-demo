@@ -21,8 +21,8 @@ import { tasks } from "./validation.mjs";
 import { deploymentHref, deploymentState } from "./plans.mjs";
 import { testSerials } from "../domain/trials.mjs";
 import { localLabel } from "../domain/schedule.mjs";
-export function baselines(db) {
-  const list = db.standards || [];
+export function baselines(db, q="") {
+  const list = db.standards.filter(base=>[base.name,base.id,...base.ends.map(end=>END_NAMES[end]),...(base.compatibility||[]).flatMap(g=>g.versions||[])].join(" ").toLowerCase().includes(q.trim().toLowerCase()));
   const slots = (pages) =>
     pages.reduce((n, p) => n + (p.slots?.length || 0), 0);
   const published = list.filter((s) => s.status === "published").length;
@@ -33,8 +33,8 @@ export function baselines(db) {
     heading(
       "OFFICIAL BASELINE",
       "基线引用",
-      "查看云平台基线及其客户端兼容范围。",
-      `<a class="button primary" href="${brandListRoute()}">查看定制品牌</a>`,
+      "",
+      `<input type="search" data-search aria-label="搜索基线" placeholder="搜索基线、客户端或构建版本" value="${esc(q)}">`,
     ) +
     `<div class="scale-summary"><b>${list.length}</b><span>基线</span><span class="sep"></span><b>${published}</b><span>已发布</span><span class="sep"></span><b>${list.length - published}</b><span>草稿</span><span class="sep"></span><b>${totalSlots}</b><span>可定制位置</span></div>` +
     `<section class="panel scale-table"><table><thead><tr><th>基线</th><th>适用客户端</th><th>兼容构建</th><th>可定制范围</th><th>状态</th><th></th></tr></thead><tbody>${list
@@ -45,7 +45,7 @@ export function baselines(db) {
         const pages = pagesOf(s);
         return `<tr><td><b>${esc(s.name)}</b><small>${esc(s.id)} · R${s.version}</small></td><td><span class="end-chips">${(s.ends || []).map((e) => `<i>${esc(END_NAMES[e] || e)}</i>`).join("")}</span></td><td>${versions.slice(0, 2).map((v) => `<i class="build-chip">${esc(v)}</i>`).join("")}${versions.length > 2 ? `<i class="build-chip more">+${versions.length - 2}</i>` : ""}</td><td>${pages.length} 个页面<small>${slots(pages)} 个可定制内容位</small></td><td>${badge(s.status === "published" ? "已发布" : "草稿", s.status === "published" ? "good" : "amber")}</td><td><div class="row-actions baseline-row-actions">${button("baseline-detail", "详情", `data-id="${esc(s.id)}" aria-label="详情：${esc(s.name)}"`)}<a class="button" href="${esc(brandListRoute({ product: s.lineId, baseline: s.id }))}">查看定制品牌</a></div></td></tr>`;
       })
-      .join("")}</tbody></table></section>`
+      .join("") || '<tr><td colspan="6" class="empty">未找到匹配的基线，请更换关键词。</td></tr>'}</tbody></table></section>`
   );
 }
 export function brandList(db, filters) {
@@ -91,7 +91,7 @@ export function brandList(db, filters) {
     return `<section class="panel brand-baseline-group">
       <div class="panel-head"><div><h2>${esc(title)}</h2><small>${isApp ? "版本线" : "机器人端基线"} · ${entries.size} 个定制品牌</small></div><div class="actions">${create}</div></div>
       ${[...entries].map(([brand, configs]) => {
-        const target = ({ config }) => esc(brandConfigurationRoute(config, "overview", filters));
+        const target = ({ config }) => esc(brandConfigurationRoute(config, "editor", filters));
         return `<div class="brand-group-row"><a class="brand-group-name studio-tile" href="${target(configs[0])}"><strong>${esc(brand.name)}</strong>${brand.customer && brand.customer !== brand.name ? `<small>${esc(brand.customer)}</small>` : ""}</a>
           <div class="actions">${configs.map(entry => `<a class="button" href="${target(entry)}">${esc(END_NAMES[entry.config.end])}${isApp ? " · " + esc(entry.base.name) : ""}${entry.config.sceneId ? " · " + esc(entry.config.scene) : ""}</a>`).join("")}</div></div>`;
       }).join("") || '<p class="padded">该范围暂无定制品牌。</p>'}
@@ -115,10 +115,10 @@ export function brandHeader(db, c, tab, filters) {
     configs = brandConfigs(db, b.id),
     base = db.standards.find((s) => s.id === c.standardId);
   const url = (x, t = tab) => esc(brandConfigurationRoute(x, t, filters));
-  const brandActions = `${db.standards.some(standard => standard.ends.includes(c.end) &&
+  const upgrade = `${db.standards.some(standard => standard.ends.includes(c.end) &&
     standard.status === "published" && (standard.version || 0) > (base.version || 0))
-    ? button("brand-upgrade", "升级基线", `data-brand="${esc(b.id)}" data-end="${esc(c.end)}"`) : ""}
-    ${button("brand-settings", "品牌设置", `data-brand="${esc(b.id)}"`)}`;
+    ? button("brand-upgrade", "升级基线", `data-brand="${esc(b.id)}" data-end="${esc(c.end)}"`) : ""}`;
+  const brandActions = button("brand-settings", "品牌设置", `data-brand="${esc(b.id)}"`);
   const sceneActions = button("scene-create", "新增现场配置", `data-brand="${esc(b.id)}"`) +
     (b.scenes.length ? button("scene-copy", "复制配置", `data-brand="${esc(b.id)}"`) : "");
   const editing = tab === "editor";
@@ -130,7 +130,7 @@ export function brandHeader(db, c, tab, filters) {
   return `<header class="brand-workspace${editing ? " brand-workspace-editing" : ""}">
     <div class="brand-title"><div><a href="${esc(brandListRoute(filters))}">返回品牌定制</a><h1>${esc(b.name)}</h1></div>
     <div class="actions">${badge(END_NAMES[c.end] + " · " + (c.sceneId ? c.scene : "品牌通用") + " · " + base.name)}
-      ${editing ? "" : brandActions}</div></div><div class="brand-context">${tab === "overview" ? "" : `<label>现场配置<select data-brand-route>${configs
+      ${upgrade}${editing ? "" : brandActions}</div></div><div class="brand-context">${tab === "overview" ? "" : `<label>现场配置<select data-brand-route>${configs
     .filter((x) => x.end === c.end)
     .map(
       (x) =>
@@ -138,13 +138,13 @@ export function brandHeader(db, c, tab, filters) {
     )
     .join("")}</select></label><label>产品端<select data-brand-route>${configs
     .filter((x) => x.sceneId === c.sceneId)
-    .map((x) => `<option value="${url(x)}" ${x.id === c.id ? "selected" : ""}>${END_NAMES[x.end]}</option>`)
+    .map((x) => `<option value="${url(x, tab==="audio" && x.end==="mobile"?"text":tab)}" ${x.id === c.id ? "selected" : ""}>${END_NAMES[x.end]}</option>`)
     .join("")}</select></label>`}${editing ? moreActions : sceneActions}
     ${tab === "overview" || editing ? "" : `<a href="${url(c, "sites")}">站点与设备</a>`}</div>${tab === "overview" ? "" : `<nav class="workspace-tabs" aria-label="当前配置">${[
     ["overview", "配置总览"],
     ["editor", "页面编辑"],
     ["text", "文案"],
-    ["audio", "音频"],
+    ...(c.end==="mobile"?[]:[["audio", "音频"]]),
     ["parameters", "基础参数"],
     ["changes", "校验与试发"],
     ["review", "审核与发布"],
@@ -306,7 +306,7 @@ export function contentView(db, c, ui, tab = "text") {
     <p>当前配置引用固定内容。同步后需要重新校验，已提交和已发布的交付记录保留原内容。</p>
     <div class="actions"><a class="button" href="#internationalization/${catalog}">打开国际化中心</a>
     ${newEntries.length ? button("sync-localization", "同步词库和音频", `data-id="${esc(c.id)}"`) : badge("当前无目录更新")}</div>
-    ${newEntries.length ? `<details><summary>${newEntries.length} 项目录改动</summary><ul>${newEntries.map(entry => `<li>${esc(entry.text?.["zh-Hans"] || entry.label || entry.id)}</li>`).join("")}</ul></details>` : ""}
+    ${newEntries.length ? `<details><summary>${newEntries.length} 项目录改动</summary><ul>${newEntries.map(entry => `<li>${esc(entry.text?.["zh-Hans"] || entry.label || entry.id)}${entry.removed ? " · 已从目录移除" : ""}</li>`).join("")}</ul></details>` : ""}
     <details><summary>查看启用语种覆盖</summary>
       ${coverage.map(item => `<p>${esc(item.locale)} · 页面文案 ${item.uiFilled}/${item.uiTotal} · 词库 ${item.lexiconFilled}/${item.lexiconTotal}</p>`).join("")}
     </details></section>`;
@@ -330,18 +330,34 @@ export function homeView(db) {
     const config = configurations.get(id);
     return config ? config.name + " / " + END_NAMES[config.end] : "配置任务";
   };
-  const validations = db.tasks.filter(task => task.assignee === db.settings.actor &&
-    (task.stale || task.status === "pending"));
+  const validations = [];
+  const recheck = new Map();
+  const current = new Set();
+  for (const task of db.tasks) {
+    const config = configurations.get(task.configurationId);
+    if (!config || task.assignee !== db.settings.actor) continue;
+    const key = JSON.stringify([config.id,task.targetId]);
+    const site = db.sites?.find(site=>site.id===task.targetId);
+    const label = location(config.id) + (site ? " · "+site.name : "");
+    if (task.stale) {
+      recheck.set(key,[label, "需要重新验证", brandConfigurationRoute(config,"changes"), "去校验"]);
+      continue;
+    }
+    current.add(key);
+    if (task.status === "pending") validations.push([
+      label+" · "+(task.kind==="preview"?"页面预览":"测试机验收"), "等待结果",
+      "#tests?"+new URLSearchParams({scheme:config.id,task:task.id}),"查看任务"]);
+  }
+  for (const [key,row] of recheck) if (!current.has(key)) validations.push(row);
   const reviews = db.configReleases.filter(release => ["review", "rejected"].includes(release.state));
   const awaitingDeployment = db.configReleases.filter(release => release.state === "approved" &&
     !db.plans.some(plan => !plan.rollbackOf && plan.batches.some(batch => batch.releaseId === release.id)));
-  const deployments = db.plans.filter(plan => ["review", "approved", "paused"].includes(plan.status));
+  const deployments = db.plans.filter(plan => ["review", "approved", "paused"].includes(plan.status) || (plan.status==="running" && plan.batches.some(batch=>batch.devices.some(device=>device.state==="failed"))));
   const assets = db.assets.filter(asset => asset.reviewStatus === "pending" ||
     (asset.expiry && asset.expiry < new Date().toISOString().slice(0, 10)));
   const groups = [
-    ["我的验证任务", validations.map(task => [location(task.configurationId), task.stale ? "需要重新验证" : "等待结果",
-      "#tests?scheme=" + encodeURIComponent(task.configurationId)])],
-    ["内容审核与退回", reviews.map(release => [location(release.configurationId), release.state === "review" ? "待审核" : "已退回",
+    ["我的验证任务", validations],
+    ["内容审核与退回", reviews.map(release => [location(release.configurationId)+" · "+(release.version?"R"+release.version:release.id), release.state === "review" ? "待审核" : "已退回",
       "#releases/" + encodeURIComponent(release.id) + (release.state === "review" ? "?focus=review" : ""),
       release.state === "review" ? "审核版本" : "查看退回意见"])],
     ["部署待处理", [
@@ -355,12 +371,12 @@ export function homeView(db) {
     ["素材审核与授权", assets.map(asset => [asset.name, asset.reviewStatus === "pending" ? "待审核" : "授权到期",
       "#assets/" + encodeURIComponent(asset.id)])],
   ];
-  return heading("", "工作台", "从待办打开对应品牌、现场与产品端。",
-    '<a class="button primary" href="#brands">打开品牌配置</a>') +
+  const renderTask = ([label,state,href,action,tone]) =>
+    `<a class="work-row" href="${esc(href)}"><strong>${esc(label)}</strong>${badge(state,tone||"amber")}${action?`<span>${esc(action)}</span>`:""}</a>`;
+  return heading("", "工作台", "") +
     `<div class="task-board">${groups.map(([title, entries]) => `<section class="panel">
       <div class="panel-head"><h2>${title}</h2>${badge(entries.length)}</div>
-      ${entries.slice(0, 8).map(([label, state, href, action, tone]) =>
-        `<a class="work-row" href="${href}"><strong>${esc(label)}</strong>${badge(state, tone || "amber")}${action ? `<span>${esc(action)}</span>` : ""}</a>`).join("") ||
-        '<p class="padded">当前没有待处理事项。</p>'}
+      ${entries.slice(0, 8).map(renderTask).join("") || '<p class="padded">暂无待办</p>'}
+      ${entries.length>8?`<details class="more-tasks"><summary>其余 ${entries.length-8} 条待办</summary>${entries.slice(8).map(renderTask).join("")}</details>`:""}
     </section>`).join("")}</div>`;
 }

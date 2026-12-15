@@ -8,8 +8,8 @@ import {
   date,
   status,
 } from "./ui.mjs";
-import { resolved, signature, MEMBERS } from "../domain/model.mjs";
-const roleNames = { editor: "编辑者", implementer: "编辑者", reviewer: "审核者", publisher: "审核者", owner: "管理者" };
+import { MEMBERS, ROLES } from "../domain/model.mjs";
+const roleNames = Object.fromEntries(Object.entries(ROLES).map(([key, role])=>[key,role.name]));
 export const NAV = [
   ["workbench", "交付工作台", "grid"],
   ["brands", "品牌定制", "box"],
@@ -23,22 +23,17 @@ export function shell(db, route, html, context = "") {
   if (route === "compatibility") route = "specs";
   if (route === "home") route = "workbench";
   if (["plans", "tests", "snapshot"].includes(route)) route = "releases";
-  const primary = new Set(["workbench", "assets", "internationalization", "baselines", "brands", "releases"]);
-  const secondary = new Set(["specs"]);
-  const navItem = ([id, name, glyph]) => `<a href="#${id}${context && ["tests", "plans"].includes(id) ? "?scheme=" + context : ""}" class="${route === id || (route === "plans" && id === "tests") ? "active" : ""}" aria-label="${name}">${icon(glyph)}<span>${name}</span>${route === id || (route === "plans" && id === "tests") ? "<i></i>" : ""}</a>`;
-  return `<div class="platform"><aside class="sidebar"><a href="#workbench" class="brand"><span>R</span><b>Robot BrandOps<small>品牌配置交付平台</small></b></a><nav class="primary-nav">${NAV.filter(([id]) => primary.has(id)).map(navItem).join("")}<div class="nav-divider"></div><p class="nav-caption">管理</p>${NAV.filter(([id]) => secondary.has(id)).map(navItem).join("")}</nav><div class="side-bottom"><span class="prototype">产品流程原型 · 本机数据</span></div></aside><main><header class="topbar"><span>Robot BrandOps <b>/ ${NAV.find((n) => n[0] === route)?.[1] || "品牌工作区"}</b></span><div class="top-meta">${badge("原型环境", "amber")}<label>预览角色 <select id="actor" aria-label="预览角色">${MEMBERS.map((m) => `<option value="${m.id}" ${db.settings.actor === m.id ? "selected" : ""}>${esc(roleNames[m.role] + " · " + m.name)}</option>`).join("")}</select></label></div></header><div class="page">${html}</div></main></div>`;
+  const navItem = ([id,name,glyph]) => `<a href="#${id}" ${route===id?'class="active" aria-current="page"':""} aria-label="${name}">${icon(glyph)}<span>${name}</span>${route===id?"<i></i>":""}</a>`;
+  return `<div class="platform"><aside class="sidebar"><a href="#workbench" class="brand"><span>R</span><b>Robot BrandOps<small>品牌配置交付平台</small></b></a><nav class="primary-nav">${NAV.slice(0,-1).map(navItem).join("")}<div class="nav-divider"></div>${NAV.slice(-1).map(navItem).join("")}</nav><div class="side-bottom"><span class="prototype">数据保存在本机</span></div></aside><main><header class="topbar"><span><b>${NAV.find((n) => n[0] === route)?.[1] || "品牌工作区"}</b></span><div class="top-meta">${badge("原型环境", "amber")}<label>预览角色 <select id="actor" aria-label="预览角色">${MEMBERS.map((m) => `<option value="${m.id}" ${db.settings.actor === m.id ? "selected" : ""}>${esc(roleNames[m.role]===m.name?m.name:roleNames[m.role] + " · " + m.name)}</option>`).join("")}</select></label></div></header><div class="page">${html}</div></main></div>`;
 }
-export function systemWorkspace(db) {
-  const roles = [
-    ["管理者", "维护成员、权限与治理规则"],
-    ["编辑者", "维护素材、词条与品牌配置，验证后提交"],
-    ["审核者", "审核内容，处理发布与回滚"],
-  ];
+export function systemWorkspace(db,q="") {
+  const roles = Object.entries(ROLES).map(([key,role])=>[key,role.name,
+    [["edit","编辑"],["verify","验证"],["approve","审核"],["publish","发布"]].filter(([k])=>role[k]).map(([,name])=>name).join(" · ")]);
   const names = new Map([
     ...db.brands, ...db.configurations, ...db.assets, ...db.sites, ...db.plans,
     ...(db.profiles || []), ...(db.standards || []),
   ].filter(item => item.name).map(item => [item.id, item.name]));
-  const auditRows = db.audit.slice(0, 50).map(event => {
+  const auditRows = db.audit.filter(e=>[e.actor,e.object,e.detail,e.action,names.get(e.object)].join(" ").toLowerCase().includes(q.trim().toLowerCase())).slice(0,50).map(event => {
     const detail = String(event.detail ?? "").trim();
     const profiles = detail.split(/\s*\/\s*/);
     const profileList = profiles.every(id => /^PROFILE-[\w-]+$/.test(id));
@@ -51,18 +46,18 @@ export function systemWorkspace(db) {
         <p>对象编号：${esc(event.object || "—")}</p>${profileList ? `<p>${esc(detail)}</p>` : ""}
       </details>` : ""}</td></tr>`;
   }).join("");
-  return heading("", "系统管理", "查看成员职责与本机操作记录。",
+  return heading("", "系统管理", "",
     '<a class="button" href="#compatibility">客户端适配规范</a>') +
     `<div class="system-workspace"><section><h2>成员与角色</h2>
-    <div class="system-role-grid">${roles.map(([role, description]) => {
-      const members = MEMBERS.filter(member => roleNames[member.role] === role);
+    <div class="system-role-grid">${roles.map(([key, role, description]) => {
+      const members = MEMBERS.filter(member => member.role === key);
       return `<article class="panel padded"><h3>${role} ${badge(members.length)}</h3>
         <p>${description}</p><ul>${members.map(member =>
           `<li>${esc(member.name)} ${member.id === db.settings.actor ? badge("当前身份") : ""}</li>`).join("")}</ul></article>`;
     }).join("")}</div></section>
-    <section class="panel table-wrap"><div class="panel-head"><h2>操作日志</h2><small>最近 50 条</small></div>
+    <section class="panel table-wrap"><div class="panel-head"><h2>操作日志</h2><input type="search" data-search aria-label="搜索操作日志" placeholder="操作者、对象或操作" value="${esc(q)}"><small>最多显示最近 50 条匹配记录</small></div>
     <table class="system-audit-table"><thead><tr><th>时间</th><th>操作者</th><th>操作</th><th>对象</th><th>说明</th></tr></thead>
-    <tbody>${auditRows || '<tr><td colspan="5">暂无操作记录。</td></tr>'}</tbody></table></section></div>`;
+    <tbody>${auditRows || '<tr><td colspan="5">暂无匹配的操作记录。</td></tr>'}</tbody></table></section></div>`;
 }
 export function specs(db) {
   return (

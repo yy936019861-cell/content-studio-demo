@@ -1,3 +1,4 @@
+import { deliveryNav } from "./ui.mjs";
 import { heading, button, badge, empty, esc, date, status } from "./ui.mjs";
 import { localLabel } from "../domain/schedule.mjs";
 export function deploymentState(plan, releaseId) {
@@ -24,22 +25,13 @@ export function deploymentHref(plan, state = deploymentState(plan)) {
   return "#plans/" + encodeURIComponent(plan.id) + (state.focus ? "?focus=" + state.focus : "");
 }
 
-export function plans(db, id, context = "") {
+export function plans(db, id, context = "", embedded = false) {
   const p = db.plans.find((p) => p.id === id);
-  if (p) return detail(db, p);
+  if (p) return detail(db, p, context);
   return (
-    heading(
-      "DELIVERY PLANNING",
-      "Release 与部署",
-      "",
-      button(
-        "create-plan",
-        "创建发布计划",
-        `data-configuration="${context}"`,
-        "primary",
-      ),
-    ) +
-    `<nav class="workspace-tabs"><a href="#tests${context ? "?scheme=" + context : ""}">验证任务</a><a class="active" href="#plans${context ? "?scheme=" + context : ""}">发布计划</a></nav><section class="panel table-wrap"><table><thead><tr><th>发布计划</th><th>站点 / 批次</th><th>生效方式</th><th>状态</th><th></th></tr></thead><tbody>${
+    (embedded ? "" : heading("", "发布交付中心", "", button("create-plan","创建部署计划",`data-configuration="${esc(context)}"`,"primary")) +
+      deliveryNav(db,"plans",context)) +
+    `<section class="panel table-wrap"><table><thead><tr><th>部署计划</th><th>站点 / 批次</th><th>生效方式</th><th>状态</th><th></th></tr></thead><tbody>${
       db.plans
         .filter(
           (p) =>
@@ -53,15 +45,15 @@ export function plans(db, id, context = "") {
         .map(
           (p) => {
             const state = deploymentState(p);
-            return `<tr><td><b>${esc(p.name)}</b><small>${esc(p.id)} · ${date(p.created)}</small></td><td>${p.batches.length} 个站点</td><td>${p.activation === "idle" ? "空闲后切换" : "现场确认后切换"}</td><td>${badge(state.label, state.tone)}</td><td><a href="${deploymentHref(p, state)}">${state.action}</a></td></tr>`;
+            return `<tr><td><b>${esc(p.name)}</b><small>${esc(p.id)} · ${date(p.created)}</small></td><td>${p.batches.length} 个站点</td><td>${p.activation === "idle" ? "空闲后切换" : "现场确认后切换"}</td><td>${badge(state.label, state.tone)}</td><td><a href="${deploymentHref(p, state)}${context?(state.focus?"&":"?")+"scheme="+encodeURIComponent(context):""}">${state.action}</a></td></tr>`;
           },
         )
         .join("") ||
-      '<tr><td colspan="5">先完成方案验证，再创建发布计划。</td></tr>'
+      '<tr><td colspan="5">暂无部署计划。审核通过后可选择设备部署。</td></tr>'
     }</tbody></table></section>`
   );
 }
-function detail(db, p) {
+function detail(db, p, context) {
   const state = deploymentState(p);
   const exportable = p.batches.length && p.batches.every(batch => {
     const config = db.snapshots.find(snap => snap.id === batch.snapshotId)?.configuration;
@@ -72,7 +64,7 @@ function detail(db, p) {
       "PLAN / " + p.id,
       p.name,
       state.label + " · 模拟部署",
-      `<a class="button" href="#plans">全部计划</a>${exportable ? button("download-manifest", "下载发布清单", `data-plan="${esc(p.id)}"`) : ""}${p.status === "review" ? button("approve-plan", "审核计划", `data-id="${p.id}"`, "primary") : ["approved", "paused"].includes(p.status) ? button("launch-plan", p.status === "paused" ? "恢复执行" : "启用模拟排期", `data-id="${p.id}"`, "primary") : p.status === "running" ? button("pause-plan", "暂停", `data-id="${p.id}"`) : ""}${["completed", "paused"].includes(p.status) ? button("rollback-plan", "创建回滚计划", `data-id="${p.id}"`) : ""}`,
+      `<a class="button" href="#plans${context?"?scheme="+encodeURIComponent(context):""}">返回部署计划</a>${exportable ? button("download-manifest", "下载发布清单", `data-plan="${esc(p.id)}"`) : ""}${p.status === "review" ? button("approve-plan", "审核计划", `data-id="${p.id}"`, "primary") : ["approved", "paused"].includes(p.status) ? button("launch-plan", p.status === "paused" ? "恢复执行" : "启用模拟排期", `data-id="${p.id}"`, "primary") : p.status === "running" ? button("pause-plan", "暂停", `data-id="${p.id}"`) : ""}${["completed", "paused"].includes(p.status) ? button("rollback-plan", "创建回滚计划", `data-id="${p.id}"`) : ""}`,
     ) +
     (p.rollbackOf ? `<section class="panel padded"><h2>回滚依据</h2><p>来源计划 <a href="#plans/${esc(p.rollbackOf)}">${esc(p.rollbackOf)}</a> · ${esc(p.rollbackReason || "历史记录未填写原因")}</p></section>` : "") +
     `<div class="plan-policy"><div><small>下载策略</small><b>${p.mode === "immediate" ? "立即下载" : p.mode === "preload" ? "预下载，等待生效" : "当地维护窗口"} · ${p.silent ? "静默" : "显示下载提示"}</b><span>${p.start} — ${p.end} · ${p.network === "wifi" ? "仅 Wi-Fi" : "允许网络"}</span></div><div><small>生效条件</small><b>${p.activation === "idle" ? "设备空闲且无任务" : "现场确认且设备空闲"}</b><span>忙碌 / 离线顺延至下一窗口</span></div><div><small>通知策略</small><b>${{ none: "不通知现场", before: "提前通知", summary: "完成后汇总", failure: "仅失败通知" }[p.notify]}</b><span>${p.recipients.map(esc).join(" / ") || "无"} · 当地 09:00–18:00</span></div></div>${p.batches

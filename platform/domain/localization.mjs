@@ -49,27 +49,6 @@ export function saveGlossaryTerm(db, input) {
   audit(db, existing ? "修改术语" : "新增术语", term.id, source);
 }
 
-export function createLexiconEntry(db, input) {
-  allow(db, "edit");
-  const source = String(input.source || "").trim();
-  const catalog = input.catalog;
-  if (!source || !["terminal", "mobile"].includes(catalog)) throw Error("请填写中文原文并选择词库");
-  if (db.globalLexicon.some(item => item.catalog === catalog && item.text?.["zh-Hans"]?.trim() === source))
-    throw Error("当前词库已存在相同中文原文，请搜索并编辑原词条");
-  const end = input.end;
-  if (catalog === "terminal" && !["both", "gmind", "deploy"].includes(end))
-    throw Error("请选择共享词条的适用端");
-  const entry = {
-    id: uid("TERM"), catalog, label: source,
-    sourceEnds: catalog === "mobile" ? ["mobile"] : end === "both" ? ["gmind", "deploy"] : [end],
-    text: { "zh-Hans": source }, context: String(input.context || "").trim(),
-    required: Boolean(input.required), revision: 1, updated: now(),
-  };
-  db.globalLexicon.push(entry);
-  audit(db, "新增词条", entry.id, catalog);
-  return entry;
-}
-
 export function updateGlobalLexicon(db, id, locale, text) {
   allow(db, "edit");
   const entry = db.globalLexicon?.find((x) => x.id === id);
@@ -235,12 +214,14 @@ export function schemeLocalizationUpdates(db, id, targetId = "") {
       (s.lexiconSnapshot?.entries || []).map((x) => [x.id, x]),
     ),
     oldAudio = new Map((s.audioSnapshot?.entries || []).map((x) => [x.id, x]));
+  const activeIds = new Set(terms.map(entry => entry.id));
   const lexicon = terms.filter(
     (x) =>
       JSON.stringify(oldTerms.get(x.id)?.text || {}) !==
         JSON.stringify(x.text || {}) ||
       oldTerms.get(x.id)?.revision !== x.revision,
-  );
+  ).concat([...oldTerms.values()].filter(entry => !activeIds.has(entry.id))
+    .map(entry => ({ ...entry, removed: true })));
   const audio = sounds.filter(
       (x) => JSON.stringify(oldAudio.get(x.id) || {}) !== JSON.stringify(x),
     ),
